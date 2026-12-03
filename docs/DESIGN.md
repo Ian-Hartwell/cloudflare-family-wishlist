@@ -18,12 +18,14 @@ novelty.
 
 ## Information architecture
 
-Keep cookie information in the footer. A compact introduction appears once per browser and records
-that it was shown automatically; never ask people to accept required cookies or click to acknowledge
-the notice. A Close button can hide that first introduction immediately. Keep a permanent **Cookies
-& privacy** native disclosure, available without JavaScript. Use only the fixed local preference
+Link to the standalone **Cookies & privacy** page from the project footer. Its compact introduction is a separate footer
+bar fixed to the bottom of the viewport, visible on both short and long pages. Reserve its measured
+height so it cannot cover the last controls or footer links, and respect the mobile safe area. It
+appears once per browser and records that it was shown automatically; never ask people to accept
+required cookies or click to acknowledge the notice. A Close button can hide it immediately.
+Link the introduction to that same public page. Both links work without expanding the footer, and the page is readable without JavaScript. Use only the fixed local preference
 `wishlist-cookie-notice-seen=1` to remember showing the introduction; no new cookie or visitor identifier
-is needed. If storage is unavailable, keep the permanent disclosure without a repeating introduction.
+is needed. If storage is unavailable, keep the permanent footer link without a repeating introduction.
 Explain that Family Wishlist uses required cookies, while directly loaded product pictures have
 separate hosts and cookie policies. Do not put a cookie strip above the page header.
 
@@ -46,6 +48,8 @@ the full name remains available in the link's title. Keep the current destinatio
 navigation links with a quiet strip of parcel tape.
 
 Show the owner's Gravatar beside the active wishlist heading and a larger preview on Profile.
+On Manage, use the same photo for joined members and for invited members whose accounts are ready.
+Show initials for entries awaiting setup or removal.
 Use restrained square photos with slightly softened corners; missing or unavailable photos show
 the person's initials. The photo repeats the adjacent name, so it has empty alternative text.
 Profile links to Gravatar with guidance to create or change a photo using the same sign-in email.
@@ -59,9 +63,9 @@ The product model remains deliberately small: one member, one list. Birthdays, C
 occasions do not create separate list types. A wish can stay useful throughout the year.
 
 **Add from anywhere** is a stable top-level destination rather than a profile-only setting. Its setup
-page begins with a compact, ruled contents line that jumps directly to Android, iPhone/iPad or desktop
-instructions. It should read as editorial navigation within the paper sheet, not a row of feature
-cards. Android’s install-once Share-menu journey is followed by the iPhone and iPad Share Sheet
+page begins with an evergreen **On this page** bar that jumps directly to Android, iPhone/iPad or
+desktop instructions. Underlined links and down arrows mark the section destinations. On narrow
+screens the links stack in full-width rows with generous touch targets. Android’s install-once Share-menu journey is followed by the iPhone and iPad Share Sheet
 journey with a tap-by-tap Apple Shortcut recipe and the deployment-specific address ready to copy.
 The desktop bookmarklet follows, called the “browser button” in family-facing copy, with a visual
 demonstration of the drag from the real button towards a labelled bookmarks bar. Do not assume that a
@@ -70,7 +74,7 @@ search field, exact choice and visible result. Every route must explicitly end a
 not imply that a wish is saved automatically.
 
 Sharing lives on **Manage** for every member. Household administration on that page is visible
-only to the organiser. Below its heading, reuse the ruled **Go straight to** subheader menu from
+only to the organiser. Below its heading, reuse the **On this page** bar from
 **Add from anywhere**. Show **Sharing links** for everyone and **Family members** and **Add someone**
 for the organiser, so sharing is visible before scrolling. These are ordinary section jump links
 that work without JavaScript. Adding
@@ -100,7 +104,7 @@ also work without JavaScript.
 Show all active links together below the form, including older single-list links. Each entry gives
 its private name, currently visible wishlists, creator, creation date, a selectable URL with a
 **Copy link** control and an explicit **Stop sharing this link** action. Say when no lists are
-currently visible. Explain the household-wide allowance of five active links and replace the creation
+currently visible. Explain the household-wide allowance of ten active links and replace the creation
 form with a clear explanation when that limit is reached. Tell members that older links may have a
 different previously sent address and that both addresses work. Keep technical terms such as
 “revoke” out of family-facing copy.
@@ -171,6 +175,9 @@ Preserve the complete saved title and show it in full when enhancement is unavai
 and priority labels outside the clipped title.
 
 Show gift status as a quiet sentence below the details, without a boxed panel or heavy vertical rule.
+Place the small underlined **Manage reservation** link immediately after a guest’s buying status.
+Open assignment and clearing in the compact action dialog. Keep the wishlist stationary while
+the dialog is open and keep the clear confirmation inside it.
 The wrapping action line contains the
 shop link and relevant buying controls, with a small “Edit this wish ▾” disclosure at the right for Edit and
 Remove. Keep touch targets at least 44px high. The footer must reach the same right edge whether a
@@ -186,8 +193,9 @@ not change the position or width of the image, metadata or claim controls above 
 saving closes the editor and dropdown, updates the wish in place, shows “Changes saved.” in the footer,
 and returns keyboard focus to “Edit this wish”. Opening an editor clears the previous confirmation.
 A failed save keeps the editor open with its draft and moves focus to its local error; an
-unenhanced save retains the ordinary form redirect. Label only the exceptional **Top wish** and
-**Nice to have** priorities; ordinary wishes need no “Would love” marker. Present top wishes first,
+unenhanced save retains the ordinary form redirect. Give **Top wish** a brick-red line on the left
+and **Nice to have** a muted grey line. Normal wishes have a plain left edge and no priority label.
+Keep the row content aligned across all three priorities. Present top wishes first,
 ordinary wishes second and nice-to-have wishes last, with newer additions first inside each group.
 
 Use the reusable native action dialog for editing and removal when JavaScript is available, so the
@@ -304,7 +312,7 @@ detail and physical direction do not depend on fragile CSS drawing.
 - Evergreen: the primary action and identity colour.
 - Kraft: tape, edging and physical detail.
 - Brick red: high-priority and destructive emphasis.
-- Sage: ordinary priority and calm status.
+- Sage: reserved and bought wish backgrounds.
 
 Colours must retain sufficient contrast without resorting to saturated software-product blues.
 
@@ -318,6 +326,30 @@ Colours must retain sufficient contrast without resorting to saturated software-
   to the page without crowding its links.
 - Wishlist items are rows separated by rules. They are not nested cards.
 - Buttons are rectangular and tactile. Links remain recognisable as links.
+
+### Icons
+
+Think of the star someone would draw beside their favourite idea on a paper list. Give **Top wish**
+a slightly uneven five-point outline in the same brick ink as the label. Keep the star and words
+together outside the title on both family and shared lists. **Nice to have** stays text-only.
+
+Use the evergreen tick beside **Bought** and **Reserved**. It can sit alongside the star when both
+apply. A chain link identifies **Share this list**, an outward arrow follows the shop and Gravatar
+links, and the **Edit this wish** chevron points up while its disclosure is open. Keep navigation,
+form labels and confirmation buttons text-led so the marks stand out where they carry meaning.
+
+Use two overlapping sheets for clipboard copy actions and a landscape print for **Add a picture**
+and **Change picture**. In phone instructions, draw the Share control the reader is looking for:
+the upward arrow leaving a square on iPhone and iPad, or the three connected dots on Android.
+On Manage, place a brick-red outline warning triangle beside **Access needs attention** and
+**Removal needs attention** so the organiser can pick out rows that need follow-up.
+
+To draw a new symbol, add a named path to [the shared Icon component](../app/components/icon.tsx).
+Draw on its 24 × 24 grid with about two units of breathing room. Match the parcel mark’s 1.9-unit
+stroke, use rounded ends and joins, and let the surrounding text supply the ink colour. Check the
+outline at its rendered size of 16 CSS pixels. Place it beside a visible label inside the same link,
+button or status. The component hides the drawing from assistive technology so the words are heard
+once. Check wrapped rows on a phone and preserve the full touch target on controls.
 
 ### Imagery
 

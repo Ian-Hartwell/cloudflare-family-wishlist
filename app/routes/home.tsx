@@ -3,12 +3,14 @@ import { cloudflareContext, identityContext, organiserEmailForRequest } from '..
 import { ensureMemberForEmail } from '../lib/db/members';
 import {
   listFamilyWishlists,
+  listGuestClaimBuyers,
   WishlistInputError,
   type ItemInput,
   createWishlistItem,
   updateWishlistItem,
   deleteWishlistItem,
   claimWishlistItem,
+  assignGuestClaim,
   releaseGuestClaim,
   setOwnClaimState,
   unclaimWishlistItem
@@ -20,7 +22,7 @@ import {
   createWorkersAiProductExtractor,
   ProductMetadataError
 } from '../lib/product-metadata';
-import { productFormDraft } from '../lib/wishlist-form-draft';
+import { productFormDraft, submittedWishDraft } from '../lib/wishlist-form-draft';
 import { redirect } from 'react-router';
 import { SiteHeader } from '../components/site-header';
 import { WishlistTags } from '../components/wishlist-tags';
@@ -50,7 +52,16 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   const requestedWishlistId = new URL(request.url).searchParams.get('list');
   const activeWishlist =
     wishlists.find((wishlist) => wishlist.id === requestedWishlistId) ?? wishlists[0] ?? null;
-  return { member, wishlists, activeWishlist };
+  const eligibleBuyers =
+    member.role === 'admin' &&
+    activeWishlist &&
+    !activeWishlist.isOwn &&
+    activeWishlist.items.some(
+      (item) => item.claimVisibility === 'visible' && item.claim?.guestReservedAt
+    )
+      ? await listGuestClaimBuyers(env.DB, member.id, activeWishlist.id)
+      : [];
+  return { member, wishlists, activeWishlist, eligibleBuyers };
 }
 
 function formString(formData: FormData, name: string): string {
@@ -82,8 +93,8 @@ export async function action({ request, context }: Route.ActionArgs) {
     organiserEmailForRequest(env, identity.email)
   );
 
+  const formData = await request.formData();
   try {
-    const formData = await request.formData();
     const intent = formString(formData, 'intent');
     const wishlistId = formString(formData, 'wishlistId');
 
@@ -110,11 +121,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 
           return {
             wishlistId,
-            product: productFormDraft(
-              formData,
-              { productUrl: '', title: '', price: '', imageUrl: '', aiAssisted: false },
-              typeof productUrl === 'string' ? productUrl.slice(0, 2048) : ''
-            ),
+            product: submittedWishDraft(formData),
             fetchError: error.message,
             diagnostics: error instanceof ProductMetadataError ? error.diagnostics : undefined
           };
@@ -154,6 +161,16 @@ export async function action({ request, context }: Route.ActionArgs) {
       case 'release-guest':
         await releaseGuestClaim(env.DB, member.id, formString(formData, 'itemId'));
         return { wishlistId, updated: 'unclaim' as const };
+      case 'assign-guest':
+        await assignGuestClaim(
+          env.DB,
+          member.id,
+          wishlistId,
+          formString(formData, 'itemId'),
+          formString(formData, 'buyerId'),
+          formString(formData, 'guestReservedAt')
+        );
+        return { wishlistId, updated: 'claim' as const };
       case 'unclaim-item':
         await unclaimWishlistItem(env.DB, member.id, formString(formData, 'itemId'));
         return { wishlistId, updated: 'unclaim' as const };
@@ -168,6 +185,25 @@ export async function action({ request, context }: Route.ActionArgs) {
     return redirect(`/?list=${encodeURIComponent(wishlistId)}#wishlist`);
   } catch (error) {
     if (error instanceof WishlistInputError) {
+      const wishlistId = formData.get('wishlistId');
+      const intent = formData.get('intent');
+      if (typeof wishlistId === 'string') {
+        if (intent === 'add-item' && formData.get('enhancedAdd') !== 'true') {
+          return { error: error.message, wishlistId, draft: submittedWishDraft(formData) };
+        }
+        const itemId = formData.get('itemId');
+        if (
+          intent === 'edit-item' &&
+          typeof itemId === 'string' &&
+          formData.get('enhancedEdit') !== 'true'
+        ) {
+          return {
+            error: error.message,
+            wishlistId,
+            failedEdit: { itemId, draft: submittedWishDraft(formData) }
+          };
+        }
+      }
       return { error: error.message };
     }
 
@@ -176,7 +212,7 @@ export async function action({ request, context }: Route.ActionArgs) {
 }
 
 export default function Home({ loaderData, actionData }: Route.ComponentProps) {
-  const { member, wishlists, activeWishlist } = loaderData;
+  const { member, wishlists, activeWishlist, eligibleBuyers } = loaderData;
 
   return (
     <div className="site-shell">
@@ -209,7 +245,18 @@ export default function Home({ loaderData, actionData }: Route.ComponentProps) {
 
           {activeWishlist ? (
             <div className="wishlist-workspace">
-              <WishlistSheet key={activeWishlist.id} wishlist={activeWishlist} />
+              <WishlistSheet
+                key={activeWishlist.id}
+                wishlist={activeWishlist}
+                eligibleBuyers={eligibleBuyers}
+                failedEdit={
+                  actionData &&
+                  'failedEdit' in actionData &&
+                  actionData.wishlistId === activeWishlist.id
+                    ? actionData.failedEdit
+                    : undefined
+                }
+              />
               <AddWishPanel wishlist={activeWishlist} actionData={actionData} />
             </div>
           ) : (

@@ -141,10 +141,13 @@ the sharing link's name against its reservations; that name is retained if the l
 The owner can also use the link and see or manage its reservations; that trade-off is explicitly
 accepted. Another enabled family member, excluding the list owner, can clear an abandoned guest
 reservation after confirmation. Revoking a link blocks further access without deleting reservations.
+On another person's wishlist, the organiser can assign an individual guest reservation to its
+buyer once that person is an enabled family member. The buyer can then manage it from their
+account. The gift keeps its buying status and every public link shows it as reserved.
 Older browser-owned reservations remain reserved because their originating link was not recorded;
 a family member other than the owner can clear them after checking with the guest.
 
-The household can have up to five active sharing links in total. Each has a private, recognisable
+The household can have up to ten active sharing links in total. Each has a private, recognisable
 name such as “Uncle David”. **Manage** shows every link's name, currently visible lists, creator
 and creation date, with a confirmed **Stop sharing this link** control. Stopping one immediately
 invalidates its public page while preserving other links and saved wishes. Disabled
@@ -155,10 +158,10 @@ so any admitted member can copy it again. Links created before this change may h
 original address already sent to guests; that address keeps working alongside the one on **Manage**.
 Stopping the link invalidates both addresses. The stored hash is sufficient to derive the displayed
 address, so database access must be treated as access to the shared lists.
-Creating another never changes an existing link. At five active links, the form explains that one
+Creating another never changes an existing link. At ten active links, the form explains that one
 must first be stopped, and atomic server checks reject creation above the limit. Existing links from
-before consolidation remain usable and manageable, even when their total exceeds five; no new link
-can be created until the total falls below five. Sharing is available to every admitted member;
+before consolidation remain usable and manageable, even when their total exceeds ten; no new link
+can be created until the total falls below ten. Sharing is available to every admitted member;
 family admission controls on the same page remain organiser-only.
 
 ## Product invariants
@@ -166,8 +169,9 @@ family admission controls on the same page remain organiser-only.
 Family Wishlist’s own cookies support family sign-in and security only. Shared-link reservations
 work without cookies.
 Explain them and the separate privacy/cookie behavior of external picture hosts site-wide
-through the permanent footer disclosure. The footer introduction
-appears once per browser, remembered automatically with a fixed local preference; it never requires
+on a standalone **Cookies & privacy** page linked from the footer, available to signed-out shared-link visitors. A separate introduction
+bar stays at the bottom of the screen regardless of page length. It appears once per browser,
+remembered automatically with a fixed local preference; it never requires
 acceptance. Shared-link browsing and reservation actions do not create or renew a guest cookie.
 Do not add advertising or analytics tracking without revisiting the notice and applicable consent rules.
 
@@ -221,7 +225,7 @@ The reference project stays delightfully small and family-centred:
 - private, invitation-only family spaces with optional sharing links with guest reservations;
 - one useful year-round wishlist per person;
 - Cloudflare-managed one-time PIN sign-in;
-- shared family editing with a single organiser role for admission;
+- shared family editing with one organiser who manages admission and can assign guest reservations;
 - clear high, normal and low priorities;
 - one independent deployment per family;
 - a calm, ad-free experience without affiliate tracking or analytics scripts; and

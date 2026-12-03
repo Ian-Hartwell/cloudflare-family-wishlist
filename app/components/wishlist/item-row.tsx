@@ -1,5 +1,6 @@
 import type { FamilyWishlist, WishlistItem } from '../../lib/db/wishlists';
-import { useCallback } from 'react';
+import type { ProductFormDraft } from '../../lib/wishlist-form-draft';
+import { useCallback, useState } from 'react';
 import { ClaimControls, ClaimStatus } from './claim-controls';
 import { WishMoreActions } from './more-actions';
 import { EditWishForm } from '../edit-wish-form';
@@ -8,6 +9,8 @@ import { ItemFields } from './item-fields';
 import { RemoveWishForm } from '../remove-wish-form';
 import { ActionDialog } from '../action-dialog';
 import { WishGiftLabel } from './gift-label';
+import { Icon } from '../icon';
+import { WishPriorityLabel } from './priority-label';
 import { WishTitle } from './wish-title';
 
 function formatPrice(amountMinor: number, currency: string): string {
@@ -17,15 +20,12 @@ function formatPrice(amountMinor: number, currency: string): string {
   }).format(amountMinor / 100);
 }
 
-const priorityLabels = {
-  low: 'Nice to have',
-  high: 'Top wish'
-} as const;
-
 export function WishlistItemRow({
   wishlist,
   item,
+  eligibleBuyers,
   wasJustEdited,
+  initialEditDraft,
   onItemEdited,
   onEditorOpened,
   onRemovalStart,
@@ -33,12 +33,15 @@ export function WishlistItemRow({
 }: {
   wishlist: FamilyWishlist;
   item: WishlistItem;
+  eligibleBuyers: FamilyWishlist['owner'][];
   wasJustEdited: boolean;
+  initialEditDraft?: ProductFormDraft;
   onItemEdited: (itemId: string, form: HTMLFormElement) => void;
   onEditorOpened: () => void;
   onRemovalStart: (itemId: string) => void;
   onEditError: (form: HTMLFormElement) => void;
 }) {
+  const [editDraft, setEditDraft] = useState(initialEditDraft);
   const formId = `edit-${item.id}`;
   const recipientName = wishlist.isOwn ? 'you' : wishlist.owner.displayName;
   const hasClaimControls = !wishlist.isOwn && item.claimVisibility === 'visible';
@@ -80,11 +83,7 @@ export function WishlistItemRow({
             <div className="wish-heading">
               <WishTitle itemId={item.id} title={item.title} />
               {isBought ? <WishGiftLabel state="bought" /> : null}
-              {item.priority === 'normal' ? null : (
-                <span className={`priority priority-${item.priority}`}>
-                  {priorityLabels[item.priority]}
-                </span>
-              )}
+              <WishPriorityLabel priority={item.priority} />
             </div>
 
             {item.notes ? <p className="wish-notes">{item.notes}</p> : null}
@@ -93,7 +92,7 @@ export function WishlistItemRow({
                 About {formatPrice(item.priceAmountMinor, item.priceCurrency)}
               </p>
             ) : null}
-            <ClaimStatus wishlist={wishlist} item={item} />
+            <ClaimStatus wishlist={wishlist} item={item} eligibleBuyers={eligibleBuyers} />
           </div>
         </div>
 
@@ -101,7 +100,7 @@ export function WishlistItemRow({
           <div className="wish-meta">
             {item.productUrl ? (
               <a href={item.productUrl} target="_blank" rel="noreferrer">
-                See where to find it <span aria-hidden="true">↗</span>
+                See where to find it <Icon name="arrow-up-right" />
               </a>
             ) : null}
           </div>
@@ -109,12 +108,14 @@ export function WishlistItemRow({
           <span className="edit-saved-status" role="status" aria-live="polite">
             {wasJustEdited ? 'Changes saved.' : ''}
           </span>
-          <WishMoreActions>
+          <WishMoreActions initiallyOpen={Boolean(initialEditDraft)}>
             <ActionDialog
               className="edit-panel"
               title="Edit this wish"
               protectDraft
+              initiallyOpen={Boolean(initialEditDraft)}
               onOpen={onEditorOpened}
+              onClose={() => setEditDraft(undefined)}
               trigger="Edit this wish"
             >
               {({ close, requestClose, enhanced }) => (
@@ -136,7 +137,12 @@ export function WishlistItemRow({
                       <>
                         <ActionFields wishlistId={wishlist.id} itemId={item.id} />
                         <fieldset className="edit-form-fields" disabled={isPending}>
-                          <ItemFields item={item} formId={formId} recipientName={recipientName} />
+                          <ItemFields
+                            draft={editDraft}
+                            item={editDraft ? undefined : item}
+                            formId={formId}
+                            recipientName={recipientName}
+                          />
                           <div className="form-actions">
                             <button name="intent" value="edit-item" className="button-primary">
                               {isSaving ? 'Saving…' : 'Save changes'}

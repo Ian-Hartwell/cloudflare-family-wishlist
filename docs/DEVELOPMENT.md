@@ -86,7 +86,7 @@ the formatting gate does not fail immediately after a fresh clone.
    `app/routes/home.tsx` with reusable brand/footer pieces in `app/components/`.
 
 Shared links are the narrow exception to the authenticated request flow. `workers/app.ts` admits
-GET/HEAD on exact shared-list paths, and POST on exact shared-list paths.
+GET/HEAD on the static `/shared/cookies` page and exact shared-list paths, and POST on exact shared-list paths.
 `app/lib/db/shared-wishlists.ts` hashes capability tokens and returns public availability without
 claimant identities or other people's purchase status. `app/lib/db/guest-claims.ts` checks the active
 link and its reservation ownership inside each reservation write. Shared routes must never call the
@@ -114,7 +114,8 @@ The extraction entry point remains `app/lib/product-metadata.ts`, with implement
 `app/lib/product-metadata/`. Keep dependencies one-way and retain the public entry point for callers.
 
 Product metadata lookup is progressive enhancement. Keep the ordinary `fetch-product` form intent
-working without JavaScript. The `/add?url=` loader must render without fetching the external page;
+working without JavaScript. On both add forms, Enter in the wish name submits the add action.
+Preserve the submitted fields on validation errors, including ordinary document posts. A rejected native edit reopens the editor for that wish. The `/add?url=` loader must render without fetching the external page;
 `data-product-auto-fetch` starts a lookup after hydration, and failed form submissions must not
 automatically start another lookup. Keep `public/product-import.js` limited to the same-origin convenience
 layer, and initialise each new form once when client navigation mounts it as well as on first load.
@@ -227,7 +228,7 @@ after reading the account-specific private handoff and verifying the active Wran
 - Preserve the bounded response reader, timeout and compensating policy deletion around Access API
   calls. Inject `fetch` in tests; never call the live API from the test suite.
 - Cloudflare Access policy/DNS changes are external mutations and require explicit maintainer authority.
-- Keep the unauthenticated Worker exception limited to GET/HEAD on exact shared-list
+- Keep the unauthenticated Worker exception limited to GET/HEAD on `/shared/cookies` and exact shared-list
   paths, plus POST on exact shared-list paths. A neighbouring route must not inherit public access.
 - Never store, log or put raw sharing secrets in a query string. Public D1 reads may return
   availability and the current link's own purchase state, but no claimant identifiers or other
@@ -238,7 +239,7 @@ after reading the account-specific private handoff and verifying the active Wran
   other than the owner and must never clear a member's claim.
 - Keep sharing creation and management together on `/family` for every enabled member, while
   admission data and actions remain organiser-only. Count legacy and selection links together in
-  guarded inserts to enforce five active household links. Preserve existing tokens and show their
+  guarded inserts to enforce ten active household links. Preserve existing tokens and show their
   currently visible lists in the same inventory. Test mixed concurrent creation, legacy revocation,
   invalid selections and disabled actors/owners.
 - Keep generated CSS and the display-only `cookie-notice.js`, `product-pictures.js` and `wish-titles.js` helpers under `/shared-assets/*`;
@@ -247,7 +248,10 @@ after reading the account-specific private handoff and verifying the active Wran
   optional helpers remember the one-time footer notice, hide failed pictures and collapse long titles
   with an accessible full-title disclosure. The notice preference is shared by family and public pages:
   it is a fixed local flag, never acceptance or a visitor identifier. Without JavaScript, the permanent
-  footer privacy disclosure works, titles stay complete and reading and reservations still work.
+  footer link opens the public privacy page, titles stay complete and reading and reservations still work.
+  Keep the one-time cookie bar separate from the project footer and fixed to the viewport bottom.
+  Its measured height reserves page space through a nonce-protected style element; do not cover
+  the final controls or weaken CSP with inline style attributes.
   Retired `/shared/<token>/image/<item>` routes must not retain the Worker authentication
   exception. Keep legacy migration tables compatible with previously deployed releases.
 
@@ -320,7 +324,7 @@ after reading the account-specific private handoff and verifying the active Wran
 | `test/product-url.test.ts`              | safe HTTP(S) links, credential rejection and size limits                             |
 | `test/request-security.test.ts`         | mutation origins, content types and request-body boundary                            |
 | `test/share-target.test.ts`             | safe Android shared-text and direct-link extraction                                  |
-| `test/shared-wishlists.test.ts`         | five-link inventory, revocation, public availability and safe hotlinked pictures     |
+| `test/shared-wishlists.test.ts`         | ten-link inventory, revocation, public availability and safe hotlinked pictures      |
 | `test/family-sharing.test.tsx`          | selected lists, private claim details, group revocation and picture disclosure scope |
 | `test/guest-claims.test.ts`             | link ownership, device independence, budgets, concurrent claims and owner privacy    |
 | `test/family-sharing-route.test.ts`     | member sharing, organiser admission boundary, Access preflight and server forms      |

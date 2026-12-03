@@ -14,14 +14,15 @@ Choose **My wishlist** or another person's gift tag to switch lists. Everyone ad
 family space can add, edit and remove wishes on every list. Treat it as a shared family notebook,
 not a private diary.
 
-Cookie information lives in the footer. Its short introduction appears once in each browser, with
-no acceptance step. **Cookies & privacy** stays available whenever you want to read the details.
+Choose **Cookies & privacy** in the footer to open the full page. Guests can read it from a shared wishlist without signing in. Its short introduction appears once in each browser in a
+separate bar at the bottom of the screen, with no acceptance step.
 
 ## Add an idea
 
 Add a wish on the list you want it to appear on. A name is enough: a shop link, picture, notes,
 approximate price in pounds and priority are optional. High-priority wishes appear first.
 Experiences and homemade gifts belong here just as much as products.
+Press Enter in the wish name to add it. If a field needs correcting, the form keeps your draft.
 
 Long wish names show two lines to keep the list compact. Choose **Show full title** to read the rest,
 then **Show less** to fold it away. This works on shared lists too. Without JavaScript, names appear
@@ -70,7 +71,7 @@ plan, so check that you are removing the right item.
 
 ## Share ideas outside the family
 
-Open **Manage** and choose **Sharing links** from the **Go straight to** menu below the heading.
+Open **Manage** and choose **Sharing links** from the **On this page** menu below the heading.
 Tick one or more people's lists, give the link a
 private name you will recognise, then choose **Create sharing link** and copy the address.
 **Share this list** on a wishlist takes you to the same form with that list already ticked.
@@ -85,7 +86,7 @@ the same whether someone else is planning to buy the gift or has bought it. Your
 The private name identifies its reservations to your family; it does not restrict who can open or forward
 it. Share it only where you are comfortable sharing the selected lists' contents.
 
-Your family can have up to five active links in total. All links appear together in **Manage**,
+Your family can have up to ten active links in total. All links appear together in **Manage**,
 including older single-list links. Each entry shows its name, visible lists, who made it and when,
 and a URL you can copy again. Older links may show a different address from the one first sent;
 both addresses open the same lists and stop working together.
@@ -128,13 +129,22 @@ For hosting or update problems, the organiser can use the
    People using a different sharing link still see only **Reserved**.
 4. If you change your mind, choose **Leave for someone else**. **Done when:** the wish is available again.
 
+If the sharing link is unavailable, ask the person who sent it for a new one.
+
 To return on another device, open the same sharing link. **Done when:** its reserved gifts show
 **You’re getting this** or **You’ve bought this**, with the same controls. Everyone using that link
 shares those reservations. You do not need cookies, a recovery code or another sign-in.
 
 The family sees the name given to your sharing link against the gifts you reserve. Stopping the
 link preserves reservations so gifts are not bought twice. A family member other than the recipient
-can open **Clear a guest reservation** and confirm after checking it should be released.
+can use the small **Manage reservation** link beside the buying status to clear it after checking
+with the guest. The organiser chooses **Clear reservation…** inside the dialog.
+
+If the guest joins the family, the organiser can open **Manage reservation** on someone
+else’s wishlist, choose the **Gift buyer**, then select **Assign reservation**. If buyers share
+a name, their sign-in emails distinguish them in the organiser’s picker. The wish shows
+that member’s name and keeps its “getting this” or “bought this” status. The buyer can manage it
+when signed in. The old sharing link now shows **Reserved**.
 
 Reservations made with the old browser-code system remain reserved, but cannot be attached to a
 named link because the original link was not recorded. Ask a family member other than the recipient

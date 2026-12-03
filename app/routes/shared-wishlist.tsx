@@ -1,9 +1,11 @@
-import { data, redirect } from 'react-router';
+import { data, isRouteErrorResponse, redirect } from 'react-router';
 
 import { Brand } from '../components/brand';
 import { WishlistTags } from '../components/wishlist-tags';
 import { SiteFooter } from '../components/site-footer';
 import { WishGiftLabel } from '../components/wishlist/gift-label';
+import { Icon } from '../components/icon';
+import { WishPriorityLabel } from '../components/wishlist/priority-label';
 import { WishTitle } from '../components/wishlist/wish-title';
 import { cloudflareContext } from '../lib/context';
 import {
@@ -25,6 +27,25 @@ export function meta() {
     { title: 'Shared wishlist' },
     { name: 'description', content: 'Gift ideas shared with family and friends.' }
   ];
+}
+
+export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
+  const missing = isRouteErrorResponse(error) && error.status === 404;
+  return (
+    <div className="site-shell">
+      <main className="error-page">
+        <section className="error-sheet">
+          <h1>{missing ? 'This sharing link is unavailable' : 'This wishlist couldn’t load'}</h1>
+          <p>
+            {missing
+              ? 'Ask the person who shared the wishlist to send you a new link.'
+              : 'Try opening the link again in a moment.'}
+          </p>
+        </section>
+      </main>
+      <SiteFooter />
+    </div>
+  );
 }
 
 function notFound(): never {
@@ -127,8 +148,6 @@ function formatPrice(amountMinor: number, currency: string): string {
   return new Intl.NumberFormat('en-GB', { style: 'currency', currency }).format(amountMinor / 100);
 }
 
-const priorityLabels = { low: 'Nice to have', high: 'Top wish' } as const;
-
 function SharedWish({ item, token }: { item: SharedWishlistItem; token: string }) {
   const isBought = item.reservation === 'bought';
   const isReserved = item.reservation === 'reserved' || item.reservation === 'yours';
@@ -163,11 +182,7 @@ function SharedWish({ item, token }: { item: SharedWishlistItem; token: string }
             {isBought || isReserved ? (
               <WishGiftLabel state={isBought ? 'bought' : 'reserved'} />
             ) : null}
-            {item.priority === 'normal' ? null : (
-              <span className={`priority priority-${item.priority}`}>
-                {priorityLabels[item.priority]}
-              </span>
-            )}
+            <WishPriorityLabel priority={item.priority} />
           </div>
           {item.notes ? <p className="wish-notes">{item.notes}</p> : null}
           <div className="wish-meta">
@@ -176,7 +191,7 @@ function SharedWish({ item, token }: { item: SharedWishlistItem; token: string }
             ) : null}
             {item.productUrl ? (
               <a href={item.productUrl} target="_blank" rel="noreferrer">
-                See where to find it <span aria-hidden="true">↗</span>
+                See where to find it <Icon name="arrow-up-right" />
               </a>
             ) : null}
           </div>

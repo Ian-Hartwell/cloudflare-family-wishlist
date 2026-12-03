@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useFetcher } from 'react-router';
 
 import type { ActiveFamilyShareLink, ShareableWishlist } from '../lib/db/shared-wishlists';
+import { MAX_ACTIVE_SHARE_LINKS } from '../lib/share-link-limit';
 import { StopSharingForm } from './stop-sharing-form';
+import { Icon } from './icon';
 
 type ListedShareLink = Omit<ActiveFamilyShareLink, 'token'> & { shareUrl: string };
 
@@ -36,7 +38,7 @@ export function FamilySharing({
       ? result.shareUrl
       : undefined;
   const error = !isPending ? result?.familyShareError : undefined;
-  const atLimit = links.length >= 5;
+  const atLimit = links.length >= MAX_ACTIVE_SHARE_LINKS;
 
   useEffect(() => {
     if (fetcher.state !== 'idle' || fetcher.data === handledResultRef.current) return;
@@ -110,8 +112,8 @@ export function FamilySharing({
               readOnly
               data-share-link
             />
-            <button type="button" className="button-secondary" data-copy-share-link>
-              Copy link
+            <button type="button" className="button-secondary icon-label" data-copy-share-link>
+              <Icon name="copy" /> <span data-copy-label>Copy link</span>
             </button>
           </div>
           <p className="share-copy-status" role="status" aria-live="polite" />
@@ -128,8 +130,8 @@ export function FamilySharing({
 
       {atLimit ? (
         <p className="profile-shares-note">
-          Your family has reached the five-link allowance. Stop sharing links below until fewer than
-          five remain before making another.
+          Your family has {links.length} active sharing links. To create another, stop sharing links
+          below until fewer than {MAX_ACTIVE_SHARE_LINKS} are active.
         </p>
       ) : (
         <fetcher.Form
@@ -221,8 +223,12 @@ export function FamilySharing({
                     >
                       {link.shareUrl}
                     </a>
-                    <button type="button" className="family-share-copy-button" data-copy-share-link>
-                      Copy link
+                    <button
+                      type="button"
+                      className="family-share-copy-button icon-label"
+                      data-copy-share-link
+                    >
+                      <Icon name="copy" /> <span data-copy-label>Copy link</span>
                     </button>
                   </div>
                   <p className="share-copy-status" role="status" aria-live="polite" />
@@ -246,9 +252,9 @@ export function FamilySharing({
         </p>
       )}
       <p className="profile-shares-note">
-        Your family can have up to five active sharing links. You can copy or stop sharing any link
-        here at any time. Older links may have a different address than the one first sent; both
-        addresses open the same shared lists.
+        Your family can have up to {MAX_ACTIVE_SHARE_LINKS} active sharing links. You can copy or
+        stop sharing any link here at any time. Older links may have a different address than the
+        one first sent; both addresses open the same shared lists.
       </p>
     </section>
   );

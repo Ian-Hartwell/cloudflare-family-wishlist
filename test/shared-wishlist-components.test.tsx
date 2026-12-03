@@ -2,9 +2,21 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
 import type { SharedWishlistItem } from '../app/lib/db/shared-wishlists';
-import SharedWishlistPage from '../app/routes/shared-wishlist';
+import SharedWishlistPage, { ErrorBoundary } from '../app/routes/shared-wishlist';
 
 describe('shared wishlist reservation presentation', () => {
+  it('gives guests a way to recover from a stopped link without family sign-in', () => {
+    const html = renderToStaticMarkup(
+      <ErrorBoundary
+        params={{ token: 'a'.repeat(22) }}
+        error={{ status: 404, statusText: 'Not Found', internal: false, data: null }}
+      />
+    );
+    expect(html).toContain('send you a new link');
+    expect(html).not.toContain('href="/"');
+    expect(html).toContain('href="/shared/cookies"');
+  });
+
   it.each(['available', 'reserved', 'yours', 'bought'] as const)(
     'marks reserved and bought rows using only the guest-visible state: %s',
     (reservation: SharedWishlistItem['reservation']) => {
@@ -23,7 +35,7 @@ describe('shared wishlist reservation presentation', () => {
                 imageUrl: null,
                 priceAmountMinor: 1500,
                 priceCurrency: 'GBP',
-                priority: 'normal' as const,
+                priority: 'high' as const,
                 reservation
               }
             ]
@@ -55,12 +67,15 @@ describe('shared wishlist reservation presentation', () => {
       );
 
       expect(html).toContain('A good book');
+      expect(html).toMatch(
+        /class="priority priority-high"><svg [^>]*aria-hidden="true"[^>]*>.*?<\/svg> Top wish<\/span>/
+      );
       expect(html).not.toContain('guest-sharing-intro');
       expect(html).not.toContain('Keep or recover');
       expect(html).not.toContain('recoveryCode');
       expect(html).not.toContain('confirm-claim');
       expect(html).toContain('data-cookie-notice="true" hidden=""');
-      expect(html).toContain('<summary>Cookies &amp; privacy</summary>');
+      expect(html).toMatch(/<a href="\/shared\/cookies"[^>]*>Cookies &amp; privacy<\/a>/);
       expect(html).not.toContain('aria-label="Shared wishlists"');
       expect(html).toContain('<h3 id="wish-title-wish-1">A good book</h3>');
       expect(html).toContain('<summary aria-controls="wish-title-wish-1">');
@@ -68,9 +83,9 @@ describe('shared wishlist reservation presentation', () => {
       expect(html).toContain('The illustrated edition');
       expect(html).toContain('href="https://example.com/book" target="_blank" rel="noreferrer"');
       if (reservation === 'bought') {
-        expect(html).toContain('class="wish-row shared-wish-row wish-row-normal wish-row-bought"');
-        expect(html).toContain(
-          '<span class="wish-gift-label"><span aria-hidden="true">✓</span> Bought</span>'
+        expect(html).toContain('class="wish-row shared-wish-row wish-row-high wish-row-bought"');
+        expect(html).toMatch(
+          /<span class="wish-gift-label"><svg [^>]*aria-hidden="true"[^>]*>.*?<\/svg> Bought<\/span>/
         );
         expect(html).not.toContain('wish-row-reserved');
         expect(html).toContain('You’ve bought this');
@@ -87,10 +102,10 @@ describe('shared wishlist reservation presentation', () => {
           expect(html).toContain('I’ll get this');
         } else {
           expect(html).toContain(
-            'class="wish-row shared-wish-row wish-row-normal wish-row-reserved"'
+            'class="wish-row shared-wish-row wish-row-high wish-row-reserved"'
           );
-          expect(html).toContain(
-            '<span class="wish-gift-label"><span aria-hidden="true">✓</span> Reserved</span>'
+          expect(html).toMatch(
+            /<span class="wish-gift-label"><svg [^>]*aria-hidden="true"[^>]*>.*?<\/svg> Reserved<\/span>/
           );
           expect(html).not.toContain('I’ll get this');
         }

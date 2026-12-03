@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ItemFields } from '../app/components/wishlist/item-fields';
 import { WishlistItemRow } from '../app/components/wishlist/item-row';
-import { productFormDraft } from '../app/lib/wishlist-form-draft';
+import { productFormDraft, submittedWishDraft } from '../app/lib/wishlist-form-draft';
 import type { FamilyWishlist, WishlistItem } from '../app/lib/db/wishlists';
 
 const ownItem: WishlistItem = {
@@ -20,7 +20,13 @@ const ownItem: WishlistItem = {
   claimVisibility: 'hidden'
 };
 
-function rowHtml(item: WishlistItem, isOwn = true, wasJustEdited = false) {
+function rowHtml(
+  item: WishlistItem,
+  isOwn = true,
+  wasJustEdited = false,
+  eligibleBuyers: FamilyWishlist['owner'][] = [],
+  initialEditDraft?: ReturnType<typeof submittedWishDraft>
+) {
   const wishlist: FamilyWishlist = {
     id: 'list-1',
     owner: { id: 'member-1', displayName: 'Sam' },
@@ -35,7 +41,9 @@ function rowHtml(item: WishlistItem, isOwn = true, wasJustEdited = false) {
           <WishlistItemRow
             wishlist={wishlist}
             item={item}
+            eligibleBuyers={eligibleBuyers}
             wasJustEdited={wasJustEdited}
+            initialEditDraft={initialEditDraft}
             onItemEdited={vi.fn()}
             onEditorOpened={vi.fn()}
             onRemovalStart={vi.fn()}
@@ -80,9 +88,7 @@ describe('extracted wishlist components', () => {
     expect(html).toContain('About £15.00');
     expect(html.indexOf('About £15.00')).toBeLessThan(html.indexOf('class="wish-footer"'));
     expect(html).toContain('class="wish-more"');
-    expect(html).toContain(
-      '<summary><span>Edit this wish <span aria-hidden="true">▾</span></span></summary>'
-    );
+    expect(html).toMatch(/<summary>Edit this wish <svg [^>]*aria-hidden="true"/);
   });
 
   it('keeps saved feedback outside the edit control and preserves the external shop link', () => {
@@ -110,10 +116,53 @@ describe('extracted wishlist components', () => {
       { ...ownItem, claimVisibility: 'visible', claim: null, priority: 'high' },
       false
     );
-    expect(html).toContain('priority-high');
+    expect(html).toMatch(
+      /class="priority priority-high"><svg [^>]*aria-hidden="true"[^>]*>.*?<\/svg> Top wish<\/span>/
+    );
     expect(html).toContain('value="claim-item"');
     expect(html).toContain('I’ll get this');
     expect(html.indexOf('class="wish-footer"')).toBeLessThan(html.indexOf('value="claim-item"'));
+  });
+
+  it('keeps the lower priority label text-only', () => {
+    expect(rowHtml({ ...ownItem, priority: 'low' })).toContain(
+      '<span class="priority priority-low">Nice to have</span>'
+    );
+  });
+
+  it('offers assignment only for a visible guest reservation with eligible buyers', () => {
+    const guestItem: WishlistItem = {
+      ...ownItem,
+      claimVisibility: 'visible',
+      claim: {
+        state: 'purchased',
+        claimedByMemberId: null,
+        claimedByDisplayName: 'Guest link',
+        isClaimedByViewer: false,
+        guestReservedAt: '2026-10-01T12:00:00.000Z'
+      }
+    };
+    const buyers = [{ id: 'alex', displayName: 'Alex' }];
+    const html = rowHtml(guestItem, false, false, buyers);
+    expect(html).toContain(
+      'Guest link has bought this</p><details class="guest-reservation-dialog"><summary class="button-text">Manage reservation</summary>'
+    );
+    expect(html.indexOf('Manage reservation')).toBeLessThan(html.indexOf('class="wish-footer"'));
+    expect(html).toContain('value="release-guest"');
+    expect(html).toContain('<option value="alex">Alex</option>');
+    expect(html).toContain('value="assign-guest"');
+    expect(rowHtml(guestItem, false)).not.toContain('assign-guest');
+    expect(rowHtml(guestItem, false)).toContain('Manage reservation');
+    expect(rowHtml(guestItem, true, false, buyers)).not.toContain('Manage reservation');
+    expect(rowHtml(guestItem, true, false, buyers)).not.toContain('assign-guest');
+    expect(
+      rowHtml(
+        { ...guestItem, claim: { ...guestItem.claim!, claimedByMemberId: 'alex' } },
+        false,
+        false,
+        buyers
+      )
+    ).not.toContain('assign-guest');
   });
 
   it.each(['claimed', 'purchased'] as const)(
@@ -143,8 +192,8 @@ describe('extracted wishlist components', () => {
         expect(html).toContain('Cancel claim');
       } else {
         expect(html).toContain('wish-row-bought');
-        expect(html).toContain(
-          '<span class="wish-gift-label"><span aria-hidden="true">✓</span> Bought</span>'
+        expect(html).toMatch(
+          /<span class="wish-gift-label"><svg [^>]*aria-hidden="true"[^>]*>.*?<\/svg> Bought<\/span>/
         );
         expect(html).toContain('You’ve bought this');
         expect(html).toContain('Mark as not bought');
@@ -231,6 +280,37 @@ describe('extracted wishlist components', () => {
     expect(html).toContain('data-product-title');
     expect(html.indexOf('value="high"')).toBeLessThan(html.indexOf('value="normal"'));
     expect(html.indexOf('value="normal"')).toBeLessThan(html.indexOf('value="low"'));
+  });
+
+  it('reopens a rejected native edit with the submitted fields while showing the saved wish', () => {
+    const form = new FormData();
+    form.set('title', 'Edited title');
+    form.set('notes', 'New notes');
+    const html = rowHtml(ownItem, true, false, [], submittedWishDraft(form));
+    expect(html).toMatch(/<details[^>]*open=""[^>]*class="wish-more"/);
+    expect(html).toMatch(/<details[^>]*open=""[^>]*class="edit-panel"/);
+    expect(html).toContain('value="Edited title"');
+    expect(html).toContain('New notes</textarea>');
+    expect(html).toContain('A good book</h3>');
+  });
+
+  it('retains editable fields after a rejected submission and bounds the returned draft', () => {
+    const form = new FormData();
+    form.set('productUrl', 'ftp://shop.example/gift');
+    form.set('title', 'My wish');
+    form.set('notes', 'a'.repeat(2100));
+    form.set('price', '12.40');
+    form.set('imageUrl', 'https://shop.example/photo');
+    form.set('priority', 'low');
+    expect(submittedWishDraft(form)).toEqual({
+      productUrl: 'ftp://shop.example/gift',
+      title: 'My wish',
+      notes: 'a'.repeat(2000),
+      price: '12.40',
+      imageUrl: 'https://shop.example/photo',
+      priority: 'low',
+      aiAssisted: false
+    });
   });
 
   it('keeps an existing form draft when product lookup supplies new details', () => {

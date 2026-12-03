@@ -1,7 +1,9 @@
+import type { ProductFormDraft } from '../../lib/wishlist-form-draft';
 import type { FamilyWishlist } from '../../lib/db/wishlists';
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { WishlistItemRow } from './item-row';
 import { MemberAvatar } from '../member-avatar';
+import { Icon } from '../icon';
 
 function focusEditedWishSummary(form: HTMLFormElement): void {
   const editor = form.closest('details');
@@ -15,7 +17,15 @@ function focusEditError(form: HTMLFormElement): void {
   if (error instanceof HTMLElement) error.focus({ preventScroll: true });
 }
 
-export function WishlistSheet({ wishlist }: { wishlist: FamilyWishlist }) {
+export function WishlistSheet({
+  wishlist,
+  eligibleBuyers,
+  failedEdit
+}: {
+  wishlist: FamilyWishlist;
+  eligibleBuyers: FamilyWishlist['owner'][];
+  failedEdit?: { itemId: string; draft: ProductFormDraft };
+}) {
   const [lastEditedItemId, setLastEditedItemId] = useState<string | null>(null);
   const sheetRef = useRef<HTMLElement>(null);
   const removalRef = useRef<{ itemId: string; candidates: string[] } | null>(null);
@@ -76,7 +86,7 @@ export function WishlistSheet({ wishlist }: { wishlist: FamilyWishlist }) {
             className="share-list-shortcut"
             href={`/family?list=${encodeURIComponent(wishlist.id)}#family-sharing`}
           >
-            Share this list
+            <Icon name="link" /> Share this list
           </a>
         </div>
       </header>
@@ -95,6 +105,8 @@ export function WishlistSheet({ wishlist }: { wishlist: FamilyWishlist }) {
               key={item.id}
               wishlist={wishlist}
               item={item}
+              eligibleBuyers={eligibleBuyers}
+              initialEditDraft={failedEdit?.itemId === item.id ? failedEdit.draft : undefined}
               wasJustEdited={lastEditedItemId === item.id}
               onItemEdited={handleItemEdited}
               onEditorOpened={handleEditorOpened}

@@ -51,23 +51,29 @@ function DialogContent({
 /** Native disclosure without JS; a top-layer dialog after hydration. */
 export function ActionDialog({
   trigger,
+  triggerClassName,
   title,
   className,
   compact = false,
   protectDraft = false,
+  initiallyOpen = false,
   onOpen,
+  onClose,
   children
 }: {
   trigger: ReactNode;
+  triggerClassName?: string;
   title: string;
   className: string;
   compact?: boolean;
   protectDraft?: boolean;
+  initiallyOpen?: boolean;
   onOpen?: () => void;
+  onClose?: () => void;
   children: (actions: DialogActions) => ReactNode;
 }) {
   const enhanced = useSyncExternalStore(subscribe, supportsDialog, serverSnapshot);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initiallyOpen);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -124,12 +130,13 @@ export function ActionDialog({
   if (!enhanced)
     return (
       <details
+        open={initiallyOpen}
         className={className}
         onToggle={(event) => {
           if (event.currentTarget.open) onOpen?.();
         }}
       >
-        <summary>{trigger}</summary>
+        <summary className={triggerClassName}>{trigger}</summary>
         {children({ close: () => {}, requestClose: () => {}, enhanced: false })}
       </details>
     );
@@ -139,7 +146,9 @@ export function ActionDialog({
       <button
         ref={triggerRef}
         type="button"
-        className="action-dialog-trigger"
+        className={
+          triggerClassName ? `action-dialog-trigger ${triggerClassName}` : 'action-dialog-trigger'
+        }
         aria-haspopup="dialog"
         onClick={() => {
           setConfirmDiscard(false);
@@ -187,6 +196,7 @@ export function ActionDialog({
           onClose={() => {
             restoreFocus.current = true;
             setOpen(false);
+            onClose?.();
           }}
         >
           <h2 id={titleId} tabIndex={-1} data-dialog-initial-focus={!compact ? '' : undefined}>
