@@ -1,31 +1,39 @@
-import { data, Form, redirect, useNavigation } from 'react-router';
+import {
+  data,
+  Form,
+  redirect,
+  useNavigation,
+  type ShouldRevalidateFunctionArgs
+} from 'react-router';
 
 import { DefaultAddWishSubmit } from '../components/wishlist/form-fields';
+import { Dropdown } from '../components/dropdown';
+import { priorityOptions } from '../components/wishlist/item-fields';
+import { PriceField } from '../components/wishlist/price-field';
+import { VisibilityField } from '../components/wishlist/visibility-field';
 import { ProductImageField } from '../components/product-image-field';
 import { SiteFooter } from '../components/site-footer';
 import { SiteHeader } from '../components/site-header';
 import { cloudflareContext, identityContext, organiserEmailForRequest } from '../lib/context';
+import { getFamilyCurrency } from '../lib/db/family-settings';
 import { ensureMemberForEmail } from '../lib/db/members';
-import { consumeProductLookupBudget, ProductLookupRateLimitError } from '../lib/db/product-lookups';
+import { lookupProduct } from '../lib/product-lookup';
+import { ProductLookupRateLimitError } from '../lib/db/product-lookups';
 import { ProductDiagnostics } from '../components/product-diagnostics';
 import {
   createWishlistItems,
   listFamilyWishlists,
-  WishlistInputError,
-  type ItemInput
+  WishlistCurrencyChangedError,
+  WishlistInputError
 } from '../lib/db/wishlists';
 import {
+  itemInput,
   productFormDraft,
   submittedWishDraft,
   type ProductFormDraft
 } from '../lib/wishlist-form-draft';
 import { normaliseProductUrl } from '../lib/product-url';
-import {
-  createBrowserRunProductRenderer,
-  createWorkersAiProductExtractor,
-  fetchProductMetadata,
-  ProductMetadataError
-} from '../lib/product-metadata';
+import { ProductMetadataError } from '../lib/product-metadata';
 
 import type { Route } from './+types/add';
 
@@ -39,11 +47,12 @@ export function meta() {
   ];
 }
 
-function blankProduct(productUrl = ''): ProductFormDraft {
+function blankProduct(productUrl: string, currency: string): ProductFormDraft {
   return {
     productUrl,
     title: '',
     price: '',
+    priceCurrency: currency,
     imageUrl: '',
     aiAssisted: false,
     notes: '',
@@ -51,21 +60,10 @@ function blankProduct(productUrl = ''): ProductFormDraft {
   };
 }
 
-function itemInput(formData: FormData): ItemInput {
-  return {
-    title: formData.get('title'),
-    notes: formData.get('notes'),
-    productUrl: formData.get('productUrl'),
-    imageUrl: formData.get('imageUrl'),
-    price: formData.get('price'),
-    priority: formData.get('priority')
-  };
-}
-
 function selectedWishlistIds(formData: FormData): string[] {
   return formData
-    .getAll('wishlistIds')
-    .filter((wishlistId): wishlistId is string => typeof wishlistId === 'string');
+    .getAll('targetWishlistIds')
+    .map((wishlistId) => (typeof wishlistId === 'string' ? wishlistId : ''));
 }
 
 export async function loader({ request, context }: Route.LoaderArgs) {
@@ -76,7 +74,10 @@ export async function loader({ request, context }: Route.LoaderArgs) {
     identity.email,
     organiserEmailForRequest(env, identity.email)
   );
-  const wishlists = await listFamilyWishlists(env.DB, member.id);
+  const [wishlists, currency] = await Promise.all([
+    listFamilyWishlists(env.DB, member.id),
+    getFamilyCurrency(env.DB)
+  ]);
   const sharedUrl = new URL(request.url).searchParams.get('url') ?? '';
   const productUrl = normaliseProductUrl(sharedUrl);
 
@@ -84,11 +85,20 @@ export async function loader({ request, context }: Route.LoaderArgs) {
   // the form must never wait for the shop, Browser Run or AI enrichment.
   return {
     member,
+    currency,
     wishlists,
-    product: blankProduct(productUrl ?? ''),
+    product: blankProduct(productUrl ?? '', currency),
     fetchError:
       sharedUrl && !productUrl ? 'Use a web link beginning with http:// or https://.' : null
   };
+}
+
+// A conflict must fetch the new currency so the draft can be corrected without a page refresh.
+export function shouldRevalidate({
+  actionStatus,
+  defaultShouldRevalidate
+}: ShouldRevalidateFunctionArgs) {
+  return actionStatus === 409 || defaultShouldRevalidate;
 }
 
 export async function action({ request, context }: Route.ActionArgs) {
@@ -100,23 +110,16 @@ export async function action({ request, context }: Route.ActionArgs) {
     organiserEmailForRequest(env, identity.email)
   );
   const formData = await request.formData();
+  // Older /add tabs promised that copies on other people's lists would stay private.
+  // Preserve that choice through lookups and failed submissions as well as saves.
+  if (!formData.has('visibility')) formData.set('visibility', 'only-creator');
   const wishlistIds = selectedWishlistIds(formData);
-  const intent = formData.get('intent');
+  const intents = formData.getAll('intent');
+  const intent = intents.length === 1 ? intents[0] : null;
 
   if (intent === 'fetch-product') {
     try {
-      await consumeProductLookupBudget(env.DB, member.id);
-      const product = await fetchProductMetadata(
-        formData.get('productUrl'),
-        new URL(request.url).hostname,
-        {
-          renderPage: createBrowserRunProductRenderer(env.BROWSER),
-          extractWithAi:
-            String(env.PRODUCT_AI_ENABLED).toLowerCase() === 'true'
-              ? createWorkersAiProductExtractor(env.AI, env.PRODUCT_AI_MODEL)
-              : undefined
-        }
-      );
+      const product = await lookupProduct(env, member.id, request, formData);
 
       return {
         draft: productFormDraft(formData, product),
@@ -140,7 +143,18 @@ export async function action({ request, context }: Route.ActionArgs) {
   }
 
   try {
-    await createWishlistItems(env.DB, member.id, wishlistIds, itemInput(formData));
+    if (intent !== 'add-wish') {
+      throw new WishlistInputError('Choose whether to fill in the details or add the wish.');
+    }
+    const choices = formData.getAll('visibility');
+    if (choices.length !== 1) throw new WishlistInputError('Choose who can see this wish.');
+    await createWishlistItems(
+      env.DB,
+      member.id,
+      wishlistIds,
+      { ...itemInput(formData), visibility: choices[0] },
+      'other-lists'
+    );
     const firstWishlistId = wishlistIds.find((value): value is string => typeof value === 'string');
 
     return redirect(
@@ -154,7 +168,7 @@ export async function action({ request, context }: Route.ActionArgs) {
           draft: submittedWishDraft(formData),
           selectedWishlistIds: wishlistIds
         },
-        { status: 400 }
+        { status: error instanceof WishlistCurrencyChangedError ? 409 : 400 }
       );
     }
 
@@ -297,43 +311,24 @@ export default function AddWish({ loaderData, actionData }: Route.ComponentProps
             </div>
 
             <div className="form-split">
+              <PriceField
+                id="bookmarklet-price"
+                currency={loaderData.currency}
+                draft={draft}
+                lookup
+              />
               <div>
-                <label htmlFor="bookmarklet-price" className="form-label">
-                  Rough price
-                </label>
-                <div className="price-field">
-                  <span aria-hidden="true">£</span>
-                  <input
-                    id="bookmarklet-price"
-                    name="price"
-                    inputMode="decimal"
-                    maxLength={10}
-                    defaultValue={draft.price}
-                    className="form-control"
-                    placeholder="24.50"
-                    data-product-price=""
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="bookmarklet-priority" className="form-label">
-                  How much is it wanted?
-                </label>
-                <select
+                <Dropdown
+                  label="How much is it wanted?"
                   id="bookmarklet-priority"
                   name="priority"
                   defaultValue={draft.priority}
-                  className="form-control"
-                >
-                  <option value="high">Top wish</option>
-                  <option value="normal">Would love it</option>
-                  <option value="low">Nice to have</option>
-                </select>
+                  options={priorityOptions}
+                />
               </div>
             </div>
 
-            <fieldset className="border border-[color:var(--line)] bg-[color:var(--warm-white)] p-5">
+            <fieldset className="wishlist-targets border border-[color:var(--line)] bg-[color:var(--warm-white)] p-5">
               <legend className="px-2 text-sm font-extrabold">Whose lists should it go on?</legend>
               <div className="mt-2 grid gap-3 sm:grid-cols-2">
                 {wishlists.map((wishlist) => (
@@ -343,7 +338,8 @@ export default function AddWish({ loaderData, actionData }: Route.ComponentProps
                   >
                     <input
                       type="checkbox"
-                      name="wishlistIds"
+                      name="targetWishlistIds"
+                      data-list={wishlist.isOwn ? 'own' : 'other'}
                       value={wishlist.id}
                       defaultChecked={
                         actionData
@@ -359,13 +355,14 @@ export default function AddWish({ loaderData, actionData }: Route.ComponentProps
                   </label>
                 ))}
               </div>
+              <VisibilityField id="bookmarklet-visibility" draft={draft.visibility} />
             </fieldset>
 
             <div className="flex flex-wrap gap-3">
               <button
                 type="submit"
                 name="intent"
-                value="add-item"
+                value="add-wish"
                 className="button-primary"
                 disabled={isSaving}
               >

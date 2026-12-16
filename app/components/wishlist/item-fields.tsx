@@ -1,14 +1,18 @@
 import type { WishlistItem } from '../../lib/db/wishlists';
 import type { ProductFormDraft } from '../../lib/wishlist-form-draft';
+import { Dropdown } from '../dropdown';
 import { ProductImageField } from '../product-image-field';
+import { PriceField } from './price-field';
 
-function priceInputValue(item: WishlistItem): string {
-  if (item.priceAmountMinor === null) return '';
-  return (item.priceAmountMinor / 100).toFixed(2);
-}
+export const priorityOptions = [
+  { value: 'high', label: 'Top wish' },
+  { value: 'normal', label: 'Would love' },
+  { value: 'low', label: 'Nice to have' }
+] as const;
 
 export function ItemFields({
   item,
+  currency,
   formId,
   recipientName,
   urlFirst = false,
@@ -17,6 +21,7 @@ export function ItemFields({
   urlStatus
 }: {
   item?: WishlistItem;
+  currency: string;
   formId: string;
   recipientName: string;
   urlFirst?: boolean;
@@ -26,19 +31,13 @@ export function ItemFields({
 }) {
   const priorityField = (
     <div>
-      <label htmlFor={`${formId}-priority`} className="form-label">
-        How much would {recipientName} like it?
-      </label>
-      <select
+      <Dropdown
+        label={`How much would ${recipientName} like it?`}
         id={`${formId}-priority`}
         name="priority"
         defaultValue={item?.priority ?? draft?.priority ?? 'normal'}
-        className="form-control"
-      >
-        <option value="high">Top wish</option>
-        <option value="normal">Would love</option>
-        <option value="low">Nice to have</option>
-      </select>
+        options={priorityOptions}
+      />
     </div>
   );
   const urlField = (
@@ -102,24 +101,13 @@ export function ItemFields({
 
       <div className="form-split">
         {urlFirst ? null : urlField}
-        <div>
-          <label htmlFor={`${formId}-price`} className="form-label">
-            Rough price
-          </label>
-          <div className="price-field">
-            <span aria-hidden="true">£</span>
-            <input
-              id={`${formId}-price`}
-              name="price"
-              inputMode="decimal"
-              pattern="(?:0|[1-9][0-9]{0,6})(?:\.[0-9]{1,2})?"
-              defaultValue={item ? priceInputValue(item) : (draft?.price ?? '')}
-              className="form-control"
-              placeholder="0.99"
-              data-product-price={urlFirst ? '' : undefined}
-            />
-          </div>
-        </div>
+        <PriceField
+          id={`${formId}-price`}
+          currency={currency}
+          amountMinor={item?.priceAmountMinor}
+          draft={draft}
+          lookup={urlFirst}
+        />
         {urlFirst ? priorityField : null}
       </div>
 

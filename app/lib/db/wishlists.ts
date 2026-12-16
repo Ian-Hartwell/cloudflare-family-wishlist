@@ -1,4 +1,13 @@
+import { parsePrice, priceDigits, priceExample } from '../currency';
+import { getFamilyCurrency } from './family-settings';
 import { normaliseProductImageUrl, normaliseProductUrl } from '../product-url';
+import {
+  DEFAULT_ADD_WISH_VISIBILITY,
+  isWishVisibility,
+  visibilityNotice,
+  WISH_NO_LONGER_VISIBLE,
+  type WishVisibility
+} from '../wish-visibility';
 
 export const ITEM_PRIORITIES = ['low', 'normal', 'high'] as const;
 export const CLAIM_STATES = ['claimed', 'purchased'] as const;
@@ -23,7 +32,9 @@ type WishlistItemBase = {
   priceAmountMinor: number | null;
   priceCurrency: string | null;
   priority: ItemPriority;
-  position: number;
+  visibilityControl?: 'creator' | 'family';
+  visibility: WishVisibility;
+  addedBy?: { displayName: string; isViewer: boolean; isWishlistOwner: boolean };
 };
 
 export type WishlistItem = WishlistItemBase &
@@ -45,7 +56,12 @@ export type ItemInput = {
   productUrl: FormDataEntryValue | null;
   imageUrl: FormDataEntryValue | null;
   price: FormDataEntryValue | null;
+  priceCurrency?: string;
   priority: FormDataEntryValue | null;
+  visibility?: FormDataEntryValue | null;
+  previousVisibility?: FormDataEntryValue | null;
+  confirmReveal?: FormDataEntryValue | null;
+  confirmRestriction?: FormDataEntryValue | null;
 };
 
 type WishlistRow = {
@@ -60,7 +76,10 @@ type WishlistRow = {
   item_price_amount_minor: number | null;
   item_price_currency: string | null;
   item_priority: ItemPriority | null;
-  item_position: number | null;
+  visibility_control: 'creator' | 'family' | null;
+  item_visibility: WishVisibility | null;
+  creator_id: string | null;
+  creator_display_name: string | null;
   claim_state: ClaimState | null;
   guest_reserved_at: string | null;
   claimed_by_member_id: string | null;
@@ -73,11 +92,21 @@ type NormalisedItemInput = {
   productUrl: string | null;
   imageUrl: string | null;
   priceAmountMinor: number | null;
-  priceCurrency: 'GBP' | null;
+  priceCurrency: string | null;
   priority: ItemPriority;
 };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+// Only authenticated queries use this expression. Guest and legacy joins use wishlist_id alone.
+const ITEM_WISHLIST = 'COALESCE(items.wishlist_id, items.restricted_wishlist_id)';
+
+// All callers join items and wishlists, and bind the viewer independently of the item.
+function visibleWish(viewer: `?${number}`): string {
+  return `(items.visibility = 'everyone'
+    OR (items.visibility = 'except-recipient' AND wishlists.owner_member_id <> ${viewer})
+    OR (items.visibility = 'only-creator' AND items.created_by_member_id = ${viewer}))`;
+}
 
 const LIST_FAMILY_WISHLISTS = `
   SELECT
@@ -92,14 +121,22 @@ const LIST_FAMILY_WISHLISTS = `
     items.price_amount_minor AS item_price_amount_minor,
     items.price_currency AS item_price_currency,
     items.priority AS item_priority,
-    items.position AS item_position,
+    CASE WHEN wishlists.owner_member_id NOT IN (?1, items.created_by_member_id) THEN
+      CASE WHEN items.created_by_member_id = ?1 THEN 'creator'
+        WHEN (SELECT visibility_editors FROM family_settings WHERE id = 1) = 'family' THEN 'family'
+      END
+    END AS visibility_control,
+    items.visibility AS item_visibility,
+    creators.id AS creator_id,
+    creators.display_name AS creator_display_name,
     claims.state AS claim_state,
     CASE WHEN claims.guest_token_hash IS NOT NULL THEN claims.created_at END AS guest_reserved_at,
     claims.claimed_by_member_id,
     COALESCE(claimants.display_name, claims.share_link_name) AS claimed_by_display_name
   FROM wishlists
   INNER JOIN members ON members.id = wishlists.owner_member_id
-  LEFT JOIN items ON items.wishlist_id = wishlists.id
+  LEFT JOIN items ON ${ITEM_WISHLIST} = wishlists.id AND ${visibleWish('?1')}
+  LEFT JOIN members AS creators ON creators.id = items.created_by_member_id AND items.show_creator = 1
   LEFT JOIN claims
     ON claims.item_id = items.id
     AND wishlists.owner_member_id <> ?1
@@ -120,6 +157,40 @@ const LIST_FAMILY_WISHLISTS = `
 
 export class WishlistInputError extends Error {}
 
+export class WishlistCurrencyChangedError extends WishlistInputError {
+  constructor() {
+    super(
+      'The currency has changed. Enter the price again in the currency shown, or leave it blank.'
+    );
+  }
+}
+
+export class WishNoLongerVisibleError extends WishlistInputError {
+  constructor() {
+    super(WISH_NO_LONGER_VISIBLE);
+  }
+}
+
+function readVisibility(value: unknown): WishVisibility | null {
+  if (value == null) return null;
+  if (isWishVisibility(value)) return value;
+  throw new WishlistInputError('Choose who can see this wish from the options shown.');
+}
+
+function requireVisibilityConfirmation(
+  input: ItemInput,
+  visibility: WishVisibility,
+  previous: WishVisibility
+) {
+  const notice = visibilityNotice(previous, visibility);
+  if (notice === 'reveal' && input.confirmReveal !== 'yes') {
+    throw new WishlistInputError('Tick the box to confirm who can see this wish before saving.');
+  }
+  if (notice === 'restrict' && input.confirmRestriction !== 'yes') {
+    throw new WishlistInputError('Tick the box to confirm the change in visibility before saving.');
+  }
+}
+
 function requireUuid(value: unknown, label: string): string {
   if (typeof value !== 'string' || !UUID_PATTERN.test(value)) {
     throw new WishlistInputError(`${label} is invalid.`);
@@ -136,7 +207,11 @@ function requireString(value: FormDataEntryValue | null, label: string): string 
   return value;
 }
 
-function normaliseItemInput(input: ItemInput): NormalisedItemInput {
+async function normaliseItemInput(
+  db: D1Database,
+  input: ItemInput,
+  edit?: { itemId: string; actorId: string }
+): Promise<NormalisedItemInput> {
   const title = requireString(input.title, 'A name for the wish').trim();
   if (title.length < 1 || title.length > 160) {
     throw new WishlistInputError('Give the wish a name between 1 and 160 characters.');
@@ -165,14 +240,35 @@ function normaliseItemInput(input: ItemInput): NormalisedItemInput {
 
   const priceValue = requireString(input.price, 'The price').trim();
   let priceAmountMinor: number | null = null;
+  let priceCurrency: string | null = null;
   if (priceValue) {
-    const match = /^(0|[1-9]\d{0,6})(?:\.(\d{1,2}))?$/.exec(priceValue);
-    if (!match) {
-      throw new WishlistInputError('Enter a price in pounds and pence, such as 24.50.');
+    // A priced wish keeps its original unit even after the organiser changes the default.
+    priceCurrency = edit
+      ? await db
+          .prepare(
+            `SELECT COALESCE(items.price_currency, (SELECT currency FROM family_settings WHERE id = 1)) AS currency
+           FROM items JOIN wishlists ON wishlists.id = ${ITEM_WISHLIST}
+           JOIN members ON members.id = wishlists.owner_member_id
+           WHERE items.id = ?1 AND members.disabled_at IS NULL AND ${visibleWish('?2')}
+             AND EXISTS (SELECT 1 FROM members WHERE id = ?2 AND disabled_at IS NULL)`
+          )
+          .bind(edit.itemId, edit.actorId)
+          .first<string>('currency')
+      : await getFamilyCurrency(db);
+    if (!priceCurrency) {
+      throw new WishlistInputError('We couldn’t find that wish. It may have been removed.');
+    }
+    if (input.priceCurrency !== undefined && input.priceCurrency !== priceCurrency) {
+      throw new WishlistCurrencyChangedError();
     }
 
-    const [, pounds, pence = ''] = match;
-    priceAmountMinor = Number(pounds) * 100 + Number(pence.padEnd(2, '0'));
+    const digits = priceDigits(priceCurrency);
+    priceAmountMinor = parsePrice(priceValue, digits);
+    if (priceAmountMinor === null) {
+      throw new WishlistInputError(
+        `Enter a price in ${priceCurrency}, such as ${priceExample(digits)}.`
+      );
+    }
   }
 
   const priority = requireString(input.priority, 'A choice');
@@ -186,7 +282,7 @@ function normaliseItemInput(input: ItemInput): NormalisedItemInput {
     productUrl,
     imageUrl,
     priceAmountMinor,
-    priceCurrency: priceAmountMinor === null ? null : 'GBP',
+    priceCurrency,
     priority: priority as ItemPriority
   };
 }
@@ -195,6 +291,29 @@ function requireChanged(result: D1Result, message: string): void {
   if (!result.success || result.meta.changes !== 1) {
     throw new WishlistInputError(message);
   }
+}
+
+async function requireReservationChanged(
+  db: D1Database,
+  result: D1Result,
+  actorId: string,
+  itemId: string,
+  message: string
+): Promise<void> {
+  if (result.success && result.meta.changes === 1) return;
+
+  const visible = await db
+    .prepare(
+      `SELECT items.id FROM items
+       JOIN wishlists ON wishlists.id = ${ITEM_WISHLIST}
+       JOIN members AS owners ON owners.id = wishlists.owner_member_id
+       WHERE items.id = ?2 AND owners.disabled_at IS NULL AND ${visibleWish('?1')}
+         AND EXISTS (SELECT 1 FROM members WHERE id = ?1 AND disabled_at IS NULL)`
+    )
+    .bind(actorId, itemId)
+    .first();
+  if (!visible) throw new WishNoLongerVisibleError();
+  throw new WishlistInputError(message);
 }
 
 export async function listFamilyWishlists(
@@ -223,7 +342,7 @@ export async function listFamilyWishlists(
       wishlists.set(row.wishlist_id, wishlist);
     }
 
-    if (!row.item_id || !row.item_title || !row.item_priority || row.item_position === null) {
+    if (!row.item_id || !row.item_title || !row.item_priority || !row.item_visibility) {
       continue;
     }
 
@@ -236,7 +355,17 @@ export async function listFamilyWishlists(
       priceAmountMinor: row.item_price_amount_minor,
       priceCurrency: row.item_price_currency,
       priority: row.item_priority,
-      position: row.item_position
+      ...(row.visibility_control ? { visibilityControl: row.visibility_control } : {}),
+      visibility: row.item_visibility,
+      ...(row.creator_id && row.creator_display_name !== null
+        ? {
+            addedBy: {
+              displayName: row.creator_display_name,
+              isViewer: row.creator_id === viewerId,
+              isWishlistOwner: row.creator_id === row.owner_member_id
+            }
+          }
+        : {})
     };
 
     if (isOwn) {
@@ -266,51 +395,15 @@ export async function createWishlistItem(
   wishlistId: string,
   input: ItemInput
 ): Promise<void> {
-  const actorId = requireUuid(actorMemberId, 'The signed-in member');
-  const targetWishlistId = requireUuid(wishlistId, 'The wishlist');
-  const item = normaliseItemInput(input);
-
-  const result = await db
-    .prepare(
-      `INSERT INTO items (
-         id, wishlist_id, title, notes, product_url, image_url,
-         price_amount_minor, price_currency, priority, position, created_by_member_id
-       )
-       SELECT
-         ?1, wishlists.id, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
-         COALESCE((
-           SELECT MAX(existing_items.position) + 1
-           FROM items AS existing_items
-           WHERE existing_items.wishlist_id = wishlists.id
-         ), 0),
-         ?9
-       FROM wishlists
-       INNER JOIN members AS owners ON owners.id = wishlists.owner_member_id
-       WHERE wishlists.id = ?10 AND owners.disabled_at IS NULL
-         AND EXISTS (SELECT 1 FROM members WHERE id = ?9 AND disabled_at IS NULL)`
-    )
-    .bind(
-      crypto.randomUUID(),
-      item.title,
-      item.notes,
-      item.productUrl,
-      item.imageUrl,
-      item.priceAmountMinor,
-      item.priceCurrency,
-      item.priority,
-      actorId,
-      targetWishlistId
-    )
-    .run();
-
-  requireChanged(result, 'We couldn’t find that wishlist. Refresh the page and try again.');
+  return createWishlistItems(db, actorMemberId, [wishlistId], input);
 }
 
 export async function createWishlistItems(
   db: D1Database,
   actorMemberId: string,
   wishlistIds: readonly unknown[],
-  input: ItemInput
+  input: ItemInput,
+  visibilityScope: 'all' | 'other-lists' = 'all'
 ): Promise<void> {
   const actorId = requireUuid(actorMemberId, 'The signed-in member');
 
@@ -325,48 +418,39 @@ export async function createWishlistItems(
   const targetWishlistIds = [
     ...new Set(wishlistIds.map((wishlistId) => requireUuid(wishlistId, 'The wishlist')))
   ];
-  const item = normaliseItemInput(input);
-  const selectedValues = targetWishlistIds.map(() => '(?, ?)').join(', ');
-  const selectedBindings = targetWishlistIds.flatMap((wishlistId) => [
-    wishlistId,
-    crypto.randomUUID()
-  ]);
+  const item = await normaliseItemInput(db, input);
+  const visibility = readVisibility(input.visibility) ?? DEFAULT_ADD_WISH_VISIBILITY;
+  const selected = Object.fromEntries(targetWishlistIds.map((id) => [id, crypto.randomUUID()]));
 
+  // Recheck the displayed currency in the write, alongside the all-or-nothing list check.
   const result = await db
     .prepare(
       `WITH selected_wishlists (wishlist_id, item_id) AS (
-         VALUES ${selectedValues}
+         SELECT key, value FROM json_each(?1)
+       ), targets AS (
+         SELECT selected_wishlists.item_id, wishlists.id AS wishlist_id,
+           CASE WHEN owners.id = ?9 THEN 'everyone' ELSE ?10 END AS audience
+         FROM selected_wishlists
+         JOIN wishlists ON wishlists.id = selected_wishlists.wishlist_id
+         JOIN members AS owners ON owners.id = wishlists.owner_member_id
+         WHERE owners.disabled_at IS NULL
+           AND (owners.id <> ?9 OR ?10 = 'everyone' OR ?11 = 'other-lists')
        )
        INSERT INTO items (
-         id, wishlist_id, title, notes, product_url, image_url,
-         price_amount_minor, price_currency, priority, position, created_by_member_id
+         id, wishlist_id, restricted_wishlist_id, title, notes, product_url, image_url,
+         price_amount_minor, price_currency, priority, created_by_member_id, visibility, show_creator
        )
-       SELECT
-         selected_wishlists.item_id,
-         wishlists.id,
-         ?, ?, ?, ?, ?, ?, ?,
-         COALESCE((
-           SELECT MAX(existing_items.position) + 1
-           FROM items AS existing_items
-           WHERE existing_items.wishlist_id = wishlists.id
-         ), 0),
-         ?
-       FROM selected_wishlists
-       INNER JOIN wishlists ON wishlists.id = selected_wishlists.wishlist_id
-       WHERE (
-         SELECT COUNT(*)
-         FROM selected_wishlists AS requested_wishlists
-       ) = (
-         SELECT COUNT(*)
-         FROM selected_wishlists AS available_wishlists
-         INNER JOIN wishlists AS existing_wishlists
-           ON existing_wishlists.id = available_wishlists.wishlist_id
-         INNER JOIN members AS owners ON owners.id = existing_wishlists.owner_member_id
-         WHERE owners.disabled_at IS NULL
-       )`
+       SELECT item_id,
+         CASE WHEN audience = 'everyone' THEN wishlist_id END,
+         CASE WHEN audience <> 'everyone' THEN wishlist_id END,
+         ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, audience, family_settings.show_new_creators
+       FROM targets CROSS JOIN family_settings
+       WHERE family_settings.id = 1 AND (?7 IS NULL OR ?7 = family_settings.currency)
+         AND EXISTS (SELECT 1 FROM members WHERE id = ?9 AND disabled_at IS NULL)
+         AND (SELECT COUNT(*) FROM selected_wishlists) = (SELECT COUNT(*) FROM targets)`
     )
     .bind(
-      ...selectedBindings,
+      JSON.stringify(selected),
       item.title,
       item.notes,
       item.productUrl,
@@ -374,24 +458,41 @@ export async function createWishlistItems(
       item.priceAmountMinor,
       item.priceCurrency,
       item.priority,
-      actorId
+      actorId,
+      visibility,
+      visibilityScope
     )
     .run();
 
   if (!result.success || result.meta.changes !== targetWishlistIds.length) {
+    if (item.priceCurrency && item.priceCurrency !== (await getFamilyCurrency(db))) {
+      throw new WishlistCurrencyChangedError();
+    }
     throw new WishlistInputError(
-      'We couldn’t find every wishlist. Refresh the page and choose them again.'
+      targetWishlistIds.length === 1
+        ? 'We couldn’t find that wishlist. Refresh the page and try again.'
+        : 'We couldn’t find every wishlist. Refresh the page and choose them again.'
     );
   }
 }
 
 export async function updateWishlistItem(
   db: D1Database,
+  actorMemberId: string,
   itemId: string,
   input: ItemInput
 ): Promise<void> {
   const targetItemId = requireUuid(itemId, 'The item');
-  const item = normaliseItemInput(input);
+  const actorId = requireUuid(actorMemberId, 'The signed-in member');
+  const item = await normaliseItemInput(db, input, { itemId: targetItemId, actorId });
+  const displayedCurrency = input.priceCurrency ?? null;
+  const visibility = readVisibility(input.visibility);
+  const previous = readVisibility(input.previousVisibility);
+  if (visibility) {
+    if (!previous)
+      throw new WishlistInputError('Refresh the page before changing who can see this wish.');
+    requireVisibilityConfirmation(input, visibility, previous);
+  }
 
   const result = await db
     .prepare(
@@ -404,11 +505,31 @@ export async function updateWishlistItem(
          price_amount_minor = ?5,
          price_currency = ?6,
          priority = ?7,
+         visibility = COALESCE(?10, visibility),
+         wishlist_id = CASE WHEN COALESCE(?10, visibility) = 'everyone' THEN ${ITEM_WISHLIST} END,
+         restricted_wishlist_id = CASE WHEN COALESCE(?10, visibility) <> 'everyone' THEN ${ITEM_WISHLIST} END,
          updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-       WHERE id = ?8 AND EXISTS (
+       WHERE id = ?8
+       AND (
+         (?6 IS NULL AND (price_currency IS NULL OR ?12 IS NULL OR price_currency = ?12))
+         OR ?6 = COALESCE(price_currency, (SELECT currency FROM family_settings WHERE id = 1))
+       )
+       AND visibility = COALESCE(?11, 'everyone')
+       AND EXISTS (SELECT 1 FROM members WHERE id = ?9 AND disabled_at IS NULL)
+       AND EXISTS (
          SELECT 1 FROM wishlists
          INNER JOIN members AS owners ON owners.id = wishlists.owner_member_id
-         WHERE wishlists.id = items.wishlist_id AND owners.disabled_at IS NULL
+         WHERE wishlists.id = ${ITEM_WISHLIST} AND owners.disabled_at IS NULL
+           AND ${visibleWish('?9')}
+           AND (
+             ?10 IS NULL OR (
+               owners.id NOT IN (?9, items.created_by_member_id)
+               AND (items.created_by_member_id = ?9 OR (
+                 ?10 <> 'only-creator'
+                 AND (SELECT visibility_editors FROM family_settings WHERE id = 1) = 'family'
+               ))
+             )
+           )
        )`
     )
     .bind(
@@ -419,27 +540,41 @@ export async function updateWishlistItem(
       item.priceAmountMinor,
       item.priceCurrency,
       item.priority,
-      targetItemId
+      targetItemId,
+      actorId,
+      visibility,
+      previous,
+      displayedCurrency
     )
     .run();
 
-  requireChanged(result, 'We couldn’t find that wish. It may have been removed.');
+  requireChanged(result, 'We couldn’t save that wish. It may have been changed or removed.');
 }
 
-export async function deleteWishlistItem(db: D1Database, itemId: string): Promise<void> {
+export async function deleteWishlistItem(
+  db: D1Database,
+  actorMemberId: string,
+  itemId: string
+): Promise<void> {
   const targetItemId = requireUuid(itemId, 'The item');
-  const result = await db
+  const actorId = requireUuid(actorMemberId, 'The signed-in member');
+  const deletedId = await db
     .prepare(
-      `DELETE FROM items WHERE id = ?1 AND EXISTS (
+      `DELETE FROM items WHERE id = ?1
+       AND EXISTS (SELECT 1 FROM members WHERE id = ?2 AND disabled_at IS NULL)
+       AND EXISTS (
          SELECT 1 FROM wishlists
          INNER JOIN members AS owners ON owners.id = wishlists.owner_member_id
-         WHERE wishlists.id = items.wishlist_id AND owners.disabled_at IS NULL
-       )`
+         WHERE wishlists.id = ${ITEM_WISHLIST} AND owners.disabled_at IS NULL
+           AND ${visibleWish('?2')}
+       ) RETURNING id`
     )
-    .bind(targetItemId)
-    .run();
+    .bind(targetItemId, actorId)
+    .first<string>('id');
 
-  requireChanged(result, 'We couldn’t find that wish. It may have been removed.');
+  if (!deletedId) {
+    throw new WishlistInputError('We couldn’t find that wish. It may have been removed.');
+  }
 }
 
 export async function claimWishlistItem(
@@ -455,18 +590,25 @@ export async function claimWishlistItem(
       `INSERT INTO claims (item_id, claimed_by_member_id)
        SELECT items.id, ?1
        FROM items
-       INNER JOIN wishlists ON wishlists.id = items.wishlist_id
+       INNER JOIN wishlists ON wishlists.id = ${ITEM_WISHLIST}
        INNER JOIN members AS owners ON owners.id = wishlists.owner_member_id
        WHERE items.id = ?2
          AND wishlists.owner_member_id <> ?1
          AND owners.disabled_at IS NULL
+         AND ${visibleWish('?1')}
          AND EXISTS (SELECT 1 FROM members WHERE id = ?1 AND disabled_at IS NULL)
        ON CONFLICT (item_id) DO NOTHING`
     )
     .bind(actorId, targetItemId)
     .run();
 
-  requireChanged(result, 'Someone may already be getting this, or it may be on your own wishlist.');
+  await requireReservationChanged(
+    db,
+    result,
+    actorId,
+    targetItemId,
+    'Someone may already be getting this, or it may be on your own wishlist.'
+  );
 }
 
 export async function setOwnClaimState(
@@ -487,17 +629,25 @@ export async function setOwnClaimState(
       `UPDATE claims
        SET state = ?1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
        WHERE item_id = ?2 AND claimed_by_member_id = ?3
+         AND EXISTS (SELECT 1 FROM members WHERE id = ?3 AND disabled_at IS NULL)
          AND EXISTS (
            SELECT 1 FROM items
-           INNER JOIN wishlists ON wishlists.id = items.wishlist_id
+           INNER JOIN wishlists ON wishlists.id = ${ITEM_WISHLIST}
            INNER JOIN members AS owners ON owners.id = wishlists.owner_member_id
            WHERE items.id = claims.item_id AND owners.disabled_at IS NULL
+             AND ${visibleWish('?3')}
          )`
     )
     .bind(state, targetItemId, actorId)
     .run();
 
-  requireChanged(result, 'Only the person getting this gift can update its status.');
+  await requireReservationChanged(
+    db,
+    result,
+    actorId,
+    targetItemId,
+    'Only the person getting this gift can update its status.'
+  );
 }
 
 export async function unclaimWishlistItem(
@@ -510,17 +660,25 @@ export async function unclaimWishlistItem(
   const result = await db
     .prepare(
       `DELETE FROM claims WHERE item_id = ?1 AND claimed_by_member_id = ?2
+         AND EXISTS (SELECT 1 FROM members WHERE id = ?2 AND disabled_at IS NULL)
          AND EXISTS (
            SELECT 1 FROM items
-           INNER JOIN wishlists ON wishlists.id = items.wishlist_id
+           INNER JOIN wishlists ON wishlists.id = ${ITEM_WISHLIST}
            INNER JOIN members AS owners ON owners.id = wishlists.owner_member_id
            WHERE items.id = claims.item_id AND owners.disabled_at IS NULL
+             AND ${visibleWish('?2')}
          )`
     )
     .bind(targetItemId, actorId)
     .run();
 
-  requireChanged(result, 'Only the person getting this gift can leave it for someone else.');
+  await requireReservationChanged(
+    db,
+    result,
+    actorId,
+    targetItemId,
+    'Only the person getting this gift can leave it for someone else.'
+  );
 }
 
 /** Only the organiser's picker needs sign-in emails to distinguish namesakes. */
@@ -564,10 +722,11 @@ export async function assignGuestClaim(
          AND EXISTS (SELECT 1 FROM members WHERE id = ?1 AND disabled_at IS NULL)
          AND EXISTS (
            SELECT 1 FROM items
-           JOIN wishlists ON wishlists.id = items.wishlist_id
+           JOIN wishlists ON wishlists.id = ${ITEM_WISHLIST}
            JOIN members AS owners ON owners.id = wishlists.owner_member_id
            WHERE items.id = claims.item_id AND wishlists.id = ?5
              AND owners.disabled_at IS NULL AND owners.id NOT IN (?1, ?4)
+             AND ${visibleWish('?4')} AND ${visibleWish('?1')}
          )`
     )
     .bind(
@@ -595,9 +754,10 @@ export async function releaseGuestClaim(
   const result = await db
     .prepare(
       `DELETE FROM claims WHERE item_id = ?2 AND guest_token_hash IS NOT NULL
-    AND EXISTS (SELECT 1 FROM items INNER JOIN wishlists ON wishlists.id = items.wishlist_id
+    AND EXISTS (SELECT 1 FROM items INNER JOIN wishlists ON wishlists.id = ${ITEM_WISHLIST}
       INNER JOIN members AS owners ON owners.id = wishlists.owner_member_id
-      WHERE items.id = claims.item_id AND owners.disabled_at IS NULL AND owners.id <> ?1)
+      WHERE items.id = claims.item_id AND owners.disabled_at IS NULL AND owners.id <> ?1
+        AND ${visibleWish('?1')})
     AND EXISTS (SELECT 1 FROM members WHERE id = ?1 AND disabled_at IS NULL)`
     )
     .bind(actorId, id)

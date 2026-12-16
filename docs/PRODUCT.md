@@ -43,7 +43,7 @@ members use separate identities and remain signed in.
 “Wishlist owner” and “gift-giver” describe the viewer's relationship to a particular list:
 
 - the owner can view and edit their own wishes but cannot see claim state in the signed-in family view;
-- any other admitted member can view and edit those wishes and coordinate claims;
+- admitted members can edit the wishes they can see, and gift-givers can coordinate claims on those wishes;
 - the organiser manages family admission from **Manage**; all members can manage sharing links there;
   it does not give different access to wishlist editing or gift coordination.
 
@@ -70,13 +70,14 @@ Gravatar appears there and beside their wishlist heading; initials stand in when
 available. Profile explains how to create or change a photo on Gravatar with their sign-in email.
 Photos are optional and do not affect sign-in or editing. Public viewing links do not show avatars.
 
-Any member can choose any family member's list and add, edit or remove an item. An item can contain:
+Any member can choose any family member's list and add wishes. Members can edit or remove the
+wishes they can see. An item can contain:
 
 - a short name;
 - optional notes;
 - an optional HTTP(S) product link;
 - an optional HTTPS product image;
-- optional GBP price guidance; and
+- an optional rough price; and
 - a low, normal or high priority.
 
 The interface should speak in family language (“wish”, “their list”, “your family”), not expose data
@@ -84,6 +85,34 @@ model terms such as “one list per member”.
 
 Wishes are grouped automatically: top wishes first, ordinary wishes next and nice-to-have wishes
 last. Within each group, the newest addition appears first.
+
+Only the organiser can choose the currency for new prices in **Manage → Family settings**.
+The default is GBP. All lists use the same setting, including drafts opened from a shopping link.
+Existing prices keep their currency on edits and shared lists. Clearing a price and saving removes
+its currency, so the next price uses the current family setting. There is no currency conversion.
+If the setting changes while a priced draft is open, ask the member to check the price again.
+
+By default, new wishes show who added them to signed-in family members who can see the wish.
+The organiser can hide these names for future wishes in **Manage → Family settings**.
+Changing the setting leaves existing labels alone. Wishes created before this feature have no label. Your contributions read **Added by you**. On your own list,
+only wishes added by someone else show attribution. Shared links omit attribution.
+
+### Keep a gift idea private
+
+New wishes default to **Everyone** on every list. The person the gift is for and anyone with
+a sharing link for the list can see the wish. Adding a wish needs no extra confirmation.
+For a surprise on someone else’s list, choose **Family except [name]** to hide it from them and
+from shared links, or **Only you** to keep it to yourself. Your own wishes stay on **Everyone**.
+Existing wishes keep their saved visibility.
+
+By default, only the person who added an idea can change who sees it. In **Family settings**, the
+organiser can allow other gift-givers to switch between **Family except [name]** and **Everyone**
+on visible ideas added by someone other than the recipient. The policy applies to existing ideas
+without changing their audience. Only the author can choose **Only you**. The picker never offers
+a choice that hides the wish from its editor. Confirm a change that reveals the wish to the
+recipient or reduces its audience.
+Narrowing the audience keeps reservations and purchases. Buyers who lose access cannot see or
+manage their reservation, including from a shared link, until they regain access.
 
 ### Save something while browsing
 
@@ -103,6 +132,9 @@ does not need a hard-coded hostname.
 
 Adding to several lists creates an independent wish on each list. The operation is all-or-nothing: a
 stale or missing list must not leave only some of the selected lists updated.
+Copies default to **Everyone**. When another list is selected, **Visible to** applies to each
+copy on other people’s lists. Your own copy stays on **Everyone**. You can edit each copy separately
+after saving.
 
 ### Coordinate a gift
 
@@ -124,8 +156,9 @@ viewing link for relatives or friends outside the private family space. **Share 
 wishlist heading opens this same form with that list selected. There is one creation and management
 surface for all links, including existing single-list links.
 
-The public page opens without Cloudflare login and shows the selected people's current wishes,
-notes, prices, product links and pictures, including empty lists. It never includes unselected lists,
+The public page opens without Cloudflare login and shows the selected people's wishes set to
+**Everyone**, with their notes, prices, product links and pictures. It also shows empty selected
+lists. It never includes unselected lists,
 claimant identities, other people's purchase state, sign-in emails, photos or the link's private name. Adding a new family
 member does not add their list to an existing link. Changes to selected wishes appear automatically.
 Product pictures load directly from their public HTTPS addresses on both private and shared lists,
@@ -178,8 +211,8 @@ Do not add advertising or analytics tracking without revisiting the notice and a
 1. One deployment represents one trusted family group.
 2. One authenticated email maps to one member.
 3. One member owns exactly one wishlist.
-4. Every admitted member can view and edit every enabled family member's wishlist. Disabled owners'
-   retained lists cannot be viewed, edited or newly shared, including through existing viewing links.
+4. Every admitted member can open every enabled family member’s wishlist. Wish visibility controls
+   which wishes they can see or act on. Disabled owners’ retained lists are unavailable.
 5. The signed-in family view never sends an owner claim or purchase information for their own items. Anonymous shared views intentionally reveal reservation availability to anyone with the link.
 6. An item can have at most one active claim.
 7. Core wishlist and claim actions work without browser JavaScript.
@@ -202,7 +235,7 @@ agreement rather than an ordinary implementation detail.
   application-level disablement and preservation of the person's wishlist;
 - switching between all family wishlists;
 - adding, editing and deleting items;
-- filling a new wish's name, image and GBP price from a public product link, with a rendered-browser
+- filling a new wish's name, image and matching price from a public product link, with a rendered-browser
   fallback for otherwise unusable pages and optional AI help when the page does not publish reliable
   details;
 - adding a product to one or more family lists from Android’s Share menu, the iPhone/iPad Share Sheet
@@ -234,8 +267,8 @@ The reference project stays delightfully small and family-centred:
 ## AI-assisted product details
 
 Family Wishlist combines product information published by the shop with Workers AI enrichment. When
-standard page data leaves gaps, AI can complete a missing product name or current GBP price from a
-small, cleaned excerpt of the public page. During the same enrichment pass it may also choose the
+standard page data leaves gaps, AI can suggest a product name or a price in the family currency
+from a small, cleaned excerpt of the public page. During the same pass it may also choose the
 most likely product image from a short, validated list found on the page. It cannot invent an image
 address or fetch a different page. The result remains an editable draft: AI never adds a wish or
 changes saved family data by itself.

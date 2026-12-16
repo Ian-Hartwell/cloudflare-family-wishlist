@@ -213,7 +213,9 @@ items
   id (UUID) PK
   wishlist_id FK
   created_by_member_id FK -> members
-  position, title, notes, product link, image link, price, priority
+  visibility: everyone | except-recipient | only-creator
+  restricted_wishlist_id FK, show_creator
+  position, title, notes, product link, image link, price_amount_minor, price_currency, priority
        |
        | 1:0..1 (claims.item_id is the primary key)
        v
@@ -223,6 +225,12 @@ claims
   guest_token_hash (canonical sharing-link hash for new guest claims)
   share_link_name (snapshot for guest claims, retained after revocation)
   state: claimed | purchased
+
+family_settings
+  id PK (always 1)
+  currency (three-letter code, initially GBP)
+  visibility_editors (creator or family, initially creator)
+  show_new_creators (0 or 1, initially 1)
 
 family_invitations
   id (UUID) PK
@@ -265,13 +273,52 @@ Tables are SQLite `STRICT` tables with foreign keys, length/state checks and ind
 ordering and member claims. Externally visible IDs are UUIDs. A new schema change must be a new numbered
 migration; applied migrations are immutable history.
 
+The single `family_settings` row supplies the currency for new prices. The settings action accepts
+one code from the runtime's supported currency list. Its update checks the organiser is still active.
+Each priced wish stores its own currency and an integer amount in that currency's minor units.
+`app/lib/currency.ts` uses the currency's standard fraction digits for input and display.
+Price writes compare the form's currency with the saved item's currency or, for a new price,
+the household setting. The SQL write repeats this check to catch concurrent changes. Clearing a
+price clears both fields. A blank edit cannot clear a price saved in a different currency.
+Changing the setting never rewrites wishes. On a currency conflict, `/add` revalidates its loader
+after the 409 response so the new unit appears without losing the draft or list selections.
+
 Wishlist reads order items by a priority rank (`high`, `normal`, `low`) and then by descending
 creation time. The item expression index mirrors that exact rank expression and includes
 `wishlist_id`, `created_at DESC` and `id DESC`, so D1 can search each list's items in the required
 order. The family-wide result may still perform a small outer sort to keep the viewer's list first
 and the remaining family names alphabetical.
 
-## Claim privacy by construction
+## Wish visibility and claim privacy
+
+The signed-in item join applies visibility before returning item fields, so an empty list remains
+available and its displayed count includes only the wishes the viewer sees. Only `everyone` items
+are eligible for public reads and guest actions, including through legacy links. Signed-in item and claim mutations
+enforce the same viewer rules. Family responses omit storage positions that could imply hidden
+rows. Creator names are joined only for wishes saved with `show_creator = 1`. Inserts copy
+`family_settings.show_new_creators` in the write. Existing rows default to zero, including inserts
+from a previous Worker. The picker uses a separate permission so names can stay hidden.
+
+Only authors can make their ideas private. For ideas added by someone other than the recipient,
+the organiser can allow other gift-givers with access to change the audience between family and
+everyone. The update checks the current policy, viewer, previous audience and currency together.
+Saving the organiser policy checks the previous choices and active organiser in one statement.
+It never rewrites existing wishes. Claims remain stored through audience changes.
+
+When a reservation action from an old tab fails, the guest and signed-in flows check whether
+the viewer can still see the wish. Hidden and removed wishes return the same message. JavaScript can use the action
+result to open a dialog over the already-rendered list. Dismissing it fetches the current list, and
+the conflict response never includes the inaccessible wish. Ordinary form posts render the current
+list with a warning.
+
+Migration `0018` copies items and claims before replacing the tables, dropping the old child
+table first to avoid cascading deletes. It preserves the audience of existing wishes. A constraint
+keeps exactly one wishlist reference per item. Only `everyone` rows use `wishlist_id`. Restricted
+rows use `restricted_wishlist_id`, which the previous Worker never joins. Authenticated reads
+use the indexed `COALESCE` expression and the audience predicate. The preceding Worker can still
+serve public wishes while an update rolls out. Leave the migrated schema in place during rollback.
+New add and edit forms use distinct action names so the old Worker rejects a submission it cannot
+interpret safely. Refresh forms left open across an update.
 
 The most important boundary is implemented twice in the wishlist service:
 
@@ -414,6 +461,12 @@ manifest link uses `crossorigin="use-credentials"` because Cloudflare Access pro
 too. Family HTML, identity state and wishlist data therefore remain online-only and continue to
 receive `private, no-store`. CSP permits only same-origin workers.
 
+New single and multi-list forms default to `everyone`. Confirmation applies only to changes to
+saved wishes. The `/add` form always submits a visibility choice for other lists, with the actor’s
+own copy always visible to everyone. An older `/add` form without the field promised a private
+copy on other lists, so the action preserves `only-creator` for those copies, including on draft
+retries. Saved wishes keep their stored visibility.
+
 Multi-list adds use one parameter-bound `INSERT … SELECT` statement. A completeness check inside the
 statement suppresses every insert when any selected wishlist no longer exists, avoiding partial saves.
 The wishlist primary key and existing `(wishlist_id, position, created_at)` item index support the
@@ -444,8 +497,12 @@ Product import is deliberately staged:
    eBay UK pages get a two-MiB extraction window because their current primary price can follow
    large scripts beyond the general 512-KiB limit; only the primary item price is used, not finance
    offers or recommendations. Standard metadata remains the default for every other site.
-5. If a reliable title or GBP price is still missing and AI is enabled, remove scripts, styles,
-   navigation, site headers and footers, forms, cookie controls, adverts, recommendations, reviews,
+   The lookup checks the form currency against the household setting. Only a matching price can
+   fill the draft. A bare `$` needs a currency code. Distinct symbols such as `CA$` and `US$`
+   must agree with the shop's metadata. No exchange rates are used.
+5. If a reliable title or price in the family currency is still missing and AI is enabled,
+   remove scripts, styles, navigation, site headers and footers, forms, cookie controls, adverts,
+   recommendations, reviews,
    social controls and repeated text. Headings, price-adjacent lines and main product content are
    prioritised, deduplicated and capped at 10,000 characters. If deterministic rules found no image,
    collect at most eight public HTTPS image candidates from that same reduced page, rejecting obvious
@@ -592,7 +649,7 @@ ignored `.wishlist-installation.json` or the build variable `WISHLIST_INSTALLATI
 configuration. The production script rejects a build for a different installation before running
 any remote migration. See [Installation settings](INSTALLATION_CONFIG.md).
 
-The setup sequence verifies the member schema and the actual deployed D1 UUID before first login.
+Before first login, setup checks the member and wish schemas, the family settings row and the deployed D1 UUID.
 `setup:access-app` uses the wider `cf` API CLI to provision or verify an exact Worker destination and
 email-code policies. `setup:access` checks that boundary before applying sessions/sharing and
 installing all six runtime settings over Wrangler stdin. The scoped token is not written locally.
@@ -622,7 +679,7 @@ Only POST to the exact shared-list path bypasses Access; the Worker and action b
 forms and bounded bodies. Public pages use `Referrer-Policy: same-origin` so native forms send a valid
 Origin, while external links retain `noreferrer`. Shared HTML remains private/no-store and omits
 the authenticated client runtime. Its optional scripts handle the one-time footer notice, picture
-failures and expandable titles.
+failures, expandable titles and the reservation dialog.
 
 The sharing URL is the reservation identity. New guest claims store the active link's full canonical
 `token_hash` in `guest_token_hash` and copy its name into `share_link_name`. Both the original URL and

@@ -75,10 +75,13 @@ not imply that a wish is saved automatically.
 
 Sharing lives on **Manage** for every member. Household administration on that page is visible
 only to the organiser. Below its heading, reuse the **On this page** bar from
-**Add from anywhere**. Show **Sharing links** for everyone and **Family members** and **Add someone**
-for the organiser, so sharing is visible before scrolling. These are ordinary section jump links
-that work without JavaScript. Adding
-someone creates their wishlist immediately; their exact email remains required. Show **Not signed
+**Add from anywhere**. Show **Sharing links** for everyone. The organiser also sees **Family settings**,
+**Family members** and **Add someone**. These ordinary section jump links work without JavaScript.
+In **Family settings**, put the code first so it remains visible on narrow screens. Show the name
+beside it and clear the save confirmation when someone picks another option. Make clear that existing
+prices keep their currency.
+
+Adding someone creates their wishlist immediately. Their exact email remains required. Show **Not signed
 in yet** until their first authenticated visit, keep the optional **Copy sign-in details** control available, and allow
 the organiser to remove access even before that visit. After a successful addition, clear the add
 form, return focus to the name field and show the confirmation beside the form so the organiser can
@@ -93,8 +96,9 @@ the organiser adds them again.
 **Manage** is the single creation and management surface for sharing links. A visible
 **Share this list** shortcut in the active wishlist heading opens that page's **Sharing links**
 section with the current list ticked. Visiting the section directly leaves checkboxes unticked.
-The form lets any member choose one or more lists and asks who the link is for, with an example such
-as “Uncle David”. Explain that this private name helps the family recognise it later.
+The form lets any member choose one or more lists and explains that guests see wishes set to
+**Everyone** on those lists. Ask who the link is for, with an example such as “Uncle David”. Explain
+that this private name helps the family recognise it later.
 
 Creating a link stays beside the form when JavaScript is available. Show “Creating link…” and
 disable repeat submissions while waiting, then select the new address ready to copy and refresh the
@@ -140,9 +144,9 @@ access repair stays distinct from the optional message.
 Any admitted member can choose a person, add a wish or open “Edit this wish”. The add form stays in
 reach beside the active list on laptop-sized screens and follows the list on small screens; edit
 forms open in a focused dialog, with inline disclosures as the no-JavaScript fallback. A new wish
-asks for its optional product link first
-so the page can fill the name and GBP price when a shop shares them; the person checks that draft and
-can change every value before adding it. A visible “Fill from link” control keeps this useful without
+asks for its optional product link first so the page can fill the name and price in the family
+currency when a shop shares them. The person checks that draft and can change every value before
+adding it. A visible “Fill from link” control keeps this useful without
 JavaScript, while pasting or leaving the link field triggers the same lookup when enhancement is
 available. When JavaScript is available, adding stays on the working page with a local pending state,
 an error beside the form or a short success confirmation; the successful form clears only after the
@@ -151,6 +155,33 @@ also dismisses any earlier product-lookup feedback so it cannot duplicate the au
 result. The same add remains an ordinary server form and redirect without JavaScript. Adding a wish
 without a link remains supported. Titles, useful buying notes, an
 approximate price and a human description of priority are enough.
+Show the three-letter currency code beside **Rough price** and match the example to its precision.
+On edits, show the saved price's own currency.
+
+Use the shared [Dropdown](../app/components/dropdown.tsx) for single choices. A paper menu opens
+above or below the field, with a tick beside the current choice. Keep the menu within the screen
+even in a scrolling dialog. Arrow keys move the highlight, Enter confirms and Escape closes the
+menu without changing the value or closing the dialog. Let people search the long currency list by
+code or name. Keep a labelled, working select for browsers without JavaScript or popover support.
+
+Where visibility is available, put a compact **Visible to** picker below a dashed rule in
+the form footer. Put **Everyone** first and select it for new wishes. For a surprise, offer
+**Family except [name]** and **Only you**. On **Add from anywhere**, show the picker when someone
+else’s list is ticked. If they also select their own list and choose to hide the gift on other
+lists, remind them that their own copy stays visible to everyone.
+Only show the picker to people who can change the audience. When the organiser
+allows other gift-givers to edit the audience, disable the private option for them. Refer to
+“the person who added it” when the creator’s name is hidden. Below the picker, group that line with the explanation
+that **Everyone** includes the recipient and anyone with a shared link. Use 12px text with a 20px
+line height and leave a clear gap before the actions.
+New wishes need no confirmation. When editing a saved wish, put the confirmation between the
+picker and save when showing a hidden wish to the recipient or narrowing its audience. Keep the
+warning about narrowing independent of reservation status. Beside the title
+of a restricted wish, put a small **Only you** or **Hidden from [name]** tag that can wrap on smaller
+screens. Show the tag only for restricted wishes. When names are enabled for a wish, use a muted line
+beneath the title on other people’s lists to say who added the wish, including **Added by you** for the viewer’s own
+contributions. On their own list, show that line only for wishes added by someone else. Keep it
+separate from buying status and omit it from shared links.
 
 Failed product lookups keep their friendly message and manual-entry route. A collapsed **Technical
 details** disclosure below the message shows a safe, selectable troubleshooting summary; **Copy
@@ -206,6 +237,12 @@ backdrop clicks. If an edit has changed, ask whether to keep editing or discard 
 While a save or removal is pending, keep the dialog open and disable repeat actions. Without
 JavaScript or native dialog support, retain the ordinary inline disclosures and forms.
 
+When a reservation action fails because the wish became hidden, show a compact dialog over the
+list the visitor already had open. Dim the list without blurring it, and place the dialog away from
+the attempted action. **Refresh wishlist**, Escape and a backdrop click all refresh the list and
+restore its previous scroll position as closely as possible. Use the same dialog for family members
+and guests. Plain form submissions show the warning on the refreshed list.
+
 Put **Remove** below **Edit this wish** inside the dropdown, outside the editor. It names the wish,
 explains that removal cannot be undone, and requires **Yes, remove this wish** before submitting.
 Cancel is initially focused in the removal dialog. Closing the confirmation cancels. This follows
@@ -233,12 +270,11 @@ not replace the wish name, and repeated adjacent alt text should be avoided.
 On someone else's list, “I’ll get this” is a compact secondary action. A claimed gift shows
 “You’re getting this”, with **Mark as bought** and a quiet **Cancel claim** text action. A bought gift
 shows “You’ve bought this” and **Mark as not bought**, which retains the claim. Choices made by another person are informative
-rather than actionable. Give bought wishes a pale sage wash across the entire row, with a tick and
-**Bought** beside the title. Keep the title, picture, notes and priority readable, retain the sentence
-identifying who bought it, and give the shop link an outlined evergreen treatment. In the signed-in
-family view, claimed wishes keep the ordinary paper row until marked bought; marking a wish as not
-bought restores that appearance. Keep the wish in its existing position. The recipient's signed-in
-list must never receive a bought label or row style.
+rather than actionable. Give claimed and bought wishes the same pale sage wash across the entire row
+and an outlined evergreen shop link. Place a tick and **Reserved** or **Bought** beside the title.
+Keep the sentence identifying the giver. Marking a wish as bought or as not bought changes the label
+in place. Cancelling the claim restores the ordinary paper row and filled shop link. The recipient's
+signed-in list always uses the ordinary row and omits gift status.
 
 On shared lists, give every reserved wish the same sage wash and outlined shop link, with a tick and
 **Reserved** beside its title. This includes the current link's reservations. Show **Bought** only
@@ -272,8 +308,9 @@ When a sharing link includes several lists, introduce it with **Family wishlists
 gift tags used for member navigation. On shared pages the tags jump to each person's paper sheet;
 their decorative images load from the public shared-assets path. Give the tag board the same full
 page width as the signed-in selector, so the same names wrap at the same viewport widths. Only the
-paper sheets use the narrower reading width. Each selected list has its own
-heading and wish count, including a clear empty state. Keep the whole view readable without scripts.
+paper sheets use the narrower reading width. Each selected list has its own heading and shared wish
+count. Use **No wishes have been shared on this list.** for any empty shared list. Keep the whole
+view readable without scripts.
 
 ### Finding the right person
 

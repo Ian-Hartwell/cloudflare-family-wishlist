@@ -51,16 +51,26 @@ const ACCESS_CHECK_ENVIRONMENT = [
 ] as const;
 
 export const FIRST_LOGIN_SCHEMA_QUERY = `
-  SELECT members.id, members.email, members.display_name, members.role,
-    members.disabled_at, members.first_signed_in_at,
-    wishlists.id AS wishlist_id, wishlists.owner_member_id,
-    family_invitations.email AS invitation_email,
-    family_invitations.display_name AS invitation_name,
-    family_invitations.status AS invitation_status, family_invitations.access_policy_id
-  FROM members
-  LEFT JOIN wishlists ON wishlists.owner_member_id = members.id
-  LEFT JOIN family_invitations ON family_invitations.email = members.email COLLATE NOCASE
-  LIMIT 0
+  WITH first_login_columns AS (
+    SELECT members.id, members.email, members.display_name, members.role,
+      members.disabled_at, members.first_signed_in_at,
+      wishlists.id AS wishlist_id, wishlists.owner_member_id,
+      items.visibility, items.restricted_wishlist_id, items.show_creator,
+      family_invitations.email AS invitation_email,
+      family_invitations.display_name AS invitation_name,
+      family_invitations.status AS invitation_status, family_invitations.access_policy_id
+    FROM members
+    LEFT JOIN wishlists ON wishlists.owner_member_id = members.id
+    LEFT JOIN items ON items.wishlist_id = wishlists.id
+    LEFT JOIN family_invitations ON family_invitations.email = members.email COLLATE NOCASE
+    LIMIT 0
+  )
+  SELECT 1 AS problem FROM first_login_columns
+  UNION ALL
+  SELECT 1 WHERE NOT EXISTS (
+    SELECT 1 FROM family_settings WHERE id = 1 AND currency GLOB '[A-Z][A-Z][A-Z]'
+      AND visibility_editors IN ('creator', 'family') AND show_new_creators IN (0, 1)
+  )
 `
   .replace(/\s+/g, ' ')
   .trim();
@@ -216,7 +226,7 @@ export async function checkSetup(
   messages.push('The remote D1 database has no pending migrations.');
 
   // A migration ledger alone does not prove the schema the first login needs exists.
-  // LIMIT 0 checks member, wishlist and invitation columns without reading any family records.
+  // Compile the family queries without reading personal data. Only a missing setting returns a row.
   const schema = jsonOutput(runner, [
     'd1',
     'execute',
@@ -231,15 +241,19 @@ export async function checkSetup(
     schema.length !== 1 ||
     !isRecord(schema[0]) ||
     schema[0].success !== true ||
-    !Array.isArray(schema[0].results) ||
-    schema[0].results.length !== 0
+    !Array.isArray(schema[0].results)
   ) {
     throw new Error(
       'Could not verify the first-login database schema. Inspect migrations before signing in.'
     );
   }
+  if (schema[0].results.length !== 0) {
+    throw new Error(
+      'Family settings are missing or invalid. Check migrations 0017 and 0018 before signing in.'
+    );
+  }
   messages.push(
-    'The member, wishlist and invitation schema required for first sign-in is readable.'
+    'The member, wishlist, wish and invitation tables are readable and family settings are valid.'
   );
 
   const deployment = jsonOutput(runner, ['deployments', 'status', '--json']);

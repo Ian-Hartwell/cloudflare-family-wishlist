@@ -5,15 +5,19 @@ import { WishlistTags } from '../components/wishlist-tags';
 import { SiteFooter } from '../components/site-footer';
 import { WishGiftLabel } from '../components/wishlist/gift-label';
 import { Icon } from '../components/icon';
+import { UnavailableGiftDialog } from '../components/unavailable-gift-dialog';
 import { WishPriorityLabel } from '../components/wishlist/priority-label';
 import { WishTitle } from '../components/wishlist/wish-title';
 import { cloudflareContext } from '../lib/context';
+import { formatPrice } from '../lib/currency';
 import {
   changeGuestClaim,
   consumeGuestClaimBudget,
-  GuestClaimLimitError
+  GuestClaimLimitError,
+  GuestWishNoLongerVisibleError
 } from '../lib/db/guest-claims';
 import { secureMutationRequest } from '../lib/request-security';
+import { unavailableReservationAction } from '../lib/wish-visibility';
 import {
   getSharedWishlists,
   SharedWishlistInputError,
@@ -86,16 +90,24 @@ export async function action({ context, params, request }: Route.ActionArgs) {
   if (!token) notFound();
   const wishlists = await getSharedWishlists(env.DB, token);
   if (!wishlists.length) notFound();
+  const form = await secured.formData();
+  const intent = form.get('intent');
   try {
-    const form = await secured.formData();
-    const intent = form.get('intent');
     await consumeGuestClaimBudget(env.DB, token);
     const itemId = form.get('itemId');
-    if (typeof itemId !== 'string')
+    if (
+      form.getAll('intent').length !== 1 ||
+      form.getAll('itemId').length !== 1 ||
+      typeof itemId !== 'string'
+    )
       throw new SharedWishlistInputError('Choose a gift from the list.');
     await changeGuestClaim(env.DB, token, itemId, intent);
     return redirect(`/shared/${token}#wish-${itemId}`, { status: 303 });
   } catch (error) {
+    if (error instanceof GuestWishNoLongerVisibleError) {
+      const unavailableAction = unavailableReservationAction(intent);
+      return data({ error: error.message, unavailableAction }, { status: 409 });
+    }
     if (error instanceof GuestClaimLimitError)
       return data({ error: error.message }, { status: 429, headers: { 'Retry-After': '3600' } });
     if (error instanceof SharedWishlistInputError)
@@ -118,7 +130,7 @@ function GuestClaimControls({ item, token }: { item: SharedWishlistItem; token: 
               : 'You’re getting this'}
       </p>
       {item.reservation === 'available' || own ? (
-        <form method="post" action={`/shared/${token}`}>
+        <form method="post" action={`/shared/${token}`} data-guest-reservation>
           <input type="hidden" name="itemId" value={item.id} />
           {own ? (
             <>
@@ -142,10 +154,6 @@ function GuestClaimControls({ item, token }: { item: SharedWishlistItem; token: 
       ) : null}
     </div>
   );
-}
-
-function formatPrice(amountMinor: number, currency: string): string {
-  return new Intl.NumberFormat('en-GB', { style: 'currency', currency }).format(amountMinor / 100);
 }
 
 function SharedWish({ item, token }: { item: SharedWishlistItem; token: string }) {
@@ -214,7 +222,13 @@ export default function SharedWishlistPage({ loaderData, actionData }: Route.Com
       </header>
       <main className="public-share-main page-wrap">
         {actionData?.error ? (
-          <p role="alert" className="form-alert">
+          <p
+            role="alert"
+            className="form-alert"
+            data-unavailable-action-notice={
+              'unavailableAction' in actionData ? actionData.unavailableAction : undefined
+            }
+          >
             {actionData.error}
           </p>
         ) : null}
@@ -248,7 +262,8 @@ export default function SharedWishlistPage({ loaderData, actionData }: Route.Com
                 <Heading>{wishlist.ownerDisplayName}’s wishlist</Heading>
               </div>
               <p className="wish-count">
-                {wishlist.items.length} {wishlist.items.length === 1 ? 'wish' : 'wishes'}
+                {wishlist.items.length}{' '}
+                {wishlist.items.length === 1 ? 'shared wish' : 'shared wishes'}
               </p>
             </header>
             {wishlist.items.length ? (
@@ -258,11 +273,12 @@ export default function SharedWishlistPage({ loaderData, actionData }: Route.Com
                 ))}
               </ul>
             ) : (
-              <p className="empty-list">Nothing added to this wishlist</p>
+              <p className="empty-list">No wishes have been shared on this list.</p>
             )}
           </article>
         ))}
       </main>
+      <UnavailableGiftDialog />
       <SiteFooter />
     </div>
   );

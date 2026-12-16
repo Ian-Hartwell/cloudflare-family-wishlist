@@ -10,6 +10,7 @@ import {
   prepareFamilyMemberRemoval
 } from '../app/lib/db/family-members';
 import { ensureMemberForEmail } from '../app/lib/db/members';
+import { getFamilyCurrency, setFamilyCurrency } from '../app/lib/db/family-settings';
 import { getSharedWishlist } from '../app/lib/db/shared-wishlists';
 import { listFamilyWishlists } from '../app/lib/db/wishlists';
 
@@ -73,8 +74,8 @@ async function seedOlderHousehold(db: D1Database) {
         .bind(owner.wishlistId, owner.id),
       db
         .prepare(
-          `INSERT INTO items (id, wishlist_id, title, image_url, created_by_member_id)
-           VALUES (?1, ?2, 'Existing wish', 'https://cdn.example.com/gift.webp', ?3)`
+          `INSERT INTO items (id, wishlist_id, title, image_url, created_by_member_id, price_amount_minor, price_currency)
+           VALUES (?1, ?2, 'Existing wish', 'https://cdn.example.com/gift.webp', ?3, 1245, 'GBP')`
         )
         .bind(owner.itemId, owner.wishlistId, admin.id),
       db
@@ -184,11 +185,26 @@ describe('existing household upgrades', () => {
         .first()
     ).toEqual({ first_signed_in_at: null });
 
-    // The next migration is additive: previous Worker queries and named tokens keep working.
+    // Later migrations preserve the existing rows and keep their wishes visible on named links.
+    const [members, wishlists, items = [], ...rest] = afterProvisioning;
+    const afterVisibility = [
+      members,
+      wishlists,
+      items.map((item) => ({
+        ...item,
+        visibility: 'everyone',
+        restricted_wishlist_id: null,
+        show_creator: 0
+      })),
+      ...rest
+    ];
     await applyD1Migrations(db, env.TEST_MIGRATIONS);
-    expect(await snapshot(db)).toEqual(afterProvisioning);
+    expect(await snapshot(db)).toEqual(afterVisibility);
+    expect(await getFamilyCurrency(db)).toBe('GBP');
+    await setFamilyCurrency(db, admin.id, 'EUR');
     await applyD1Migrations(db, env.TEST_MIGRATIONS);
-    expect(await snapshot(db)).toEqual(afterProvisioning);
+    expect(await getFamilyCurrency(db)).toBe('EUR');
+    expect(await snapshot(db)).toEqual(afterVisibility);
     expect((await db.prepare('PRAGMA foreign_key_check').all()).results).toEqual([]);
     expect(await db.prepare('PRAGMA quick_check').first()).toEqual({ quick_check: 'ok' });
 
@@ -200,7 +216,7 @@ describe('existing household upgrades', () => {
     });
     expect(await getSharedWishlist(db, active.token)).toMatchObject({
       id: active.wishlistId,
-      items: [{ id: active.itemId }]
+      items: [{ id: active.itemId, priceAmountMinor: 1245, priceCurrency: 'GBP' }]
     });
     for (const token of extraTokens) {
       expect(await getSharedWishlist(db, token)).toMatchObject({
@@ -263,7 +279,7 @@ describe('existing household upgrades', () => {
     });
     const after = await snapshot(db);
     expect(after[1]).toEqual(afterProvisioning[1]);
-    expect(after.slice(2, 4)).toEqual(before.slice(2, 4));
+    expect(after.slice(2, 4)).toEqual(afterVisibility.slice(2, 4));
     expect(after[5]).toEqual(before[5]);
   });
 });

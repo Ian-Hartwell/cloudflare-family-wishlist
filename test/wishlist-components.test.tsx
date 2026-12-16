@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ItemFields } from '../app/components/wishlist/item-fields';
 import { WishlistItemRow } from '../app/components/wishlist/item-row';
+import { VisibilityField } from '../app/components/wishlist/visibility-field';
 import { productFormDraft, submittedWishDraft } from '../app/lib/wishlist-form-draft';
 import type { FamilyWishlist, WishlistItem } from '../app/lib/db/wishlists';
 
@@ -16,7 +17,7 @@ const ownItem: WishlistItem = {
   priceAmountMinor: null,
   priceCurrency: null,
   priority: 'normal',
-  position: 0,
+  visibility: 'everyone',
   claimVisibility: 'hidden'
 };
 
@@ -40,6 +41,7 @@ function rowHtml(
         <ul>
           <WishlistItemRow
             wishlist={wishlist}
+            currency="GBP"
             item={item}
             eligibleBuyers={eligibleBuyers}
             wasJustEdited={wasJustEdited}
@@ -57,6 +59,15 @@ function rowHtml(
 }
 
 describe('extracted wishlist components', () => {
+  it('uses the saved currency and its precision on the row and edit form', () => {
+    const html = rowHtml({ ...ownItem, priceAmountMinor: 1800, priceCurrency: 'JPY' });
+    expect(html).toContain('About JP¥1,800');
+    expect(html).toContain('Rough price (JPY)');
+    expect(html).toContain('name="priceCurrency" value="JPY"');
+    expect(html).toContain('value="1800"');
+    expect(html).not.toContain('£');
+  });
+
   it('retains the full saved title and a labelled disclosure for progressive truncation', () => {
     const title = 'A very detailed product name with size, colour and edition information '.repeat(
       2
@@ -106,7 +117,7 @@ describe('extracted wishlist components', () => {
     expect(html).not.toContain('wish-row-bought');
     expect(html).not.toContain('wish-gift-label');
     expect(html).not.toContain('class="priority');
-    expect(html).toContain('value="edit-item"');
+    expect(html).toContain('value="edit-wish"');
     expect(html).toContain('Yes, remove this wish');
     expect(html).toContain('method="post"');
   });
@@ -120,6 +131,7 @@ describe('extracted wishlist components', () => {
       /class="priority priority-high"><svg [^>]*aria-hidden="true"[^>]*>.*?<\/svg> Top wish<\/span>/
     );
     expect(html).toContain('value="claim-item"');
+    expect(html).not.toMatch(/wish-row-(reserved|bought)|wish-gift-label/);
     expect(html).toContain('I’ll get this');
     expect(html.indexOf('class="wish-footer"')).toBeLessThan(html.indexOf('value="claim-item"'));
   });
@@ -128,6 +140,127 @@ describe('extracted wishlist components', () => {
     expect(rowHtml({ ...ownItem, priority: 'low' })).toContain(
       '<span class="priority priority-low">Nice to have</span>'
     );
+  });
+
+  it('labels restricted wishes beside the title and credits other contributors separately', () => {
+    const item = {
+      ...ownItem,
+      visibilityControl: 'creator' as const,
+      addedBy: { displayName: 'Alex', isViewer: true, isWishlistOwner: false }
+    };
+    const everyone = rowHtml(item, false);
+    expect(everyone).not.toContain('class="wish-audience"');
+    expect(everyone).toContain('<p class="wish-attribution">Added by you</p>');
+    expect(everyone).toContain('>Only you</option>');
+
+    const privateWish = rowHtml({ ...item, visibility: 'only-creator' }, false);
+    expect(privateWish).toMatch(
+      /class="wish-heading">.*<span class="wish-audience">.*aria-hidden="true".*<span>Only you<\/span><\/span><\/div>/
+    );
+    expect(privateWish).toContain('<p class="wish-attribution">Added by you</p>');
+
+    const surprise = rowHtml(
+      {
+        ...item,
+        visibility: 'except-recipient',
+        visibilityControl: 'family',
+        addedBy: { ...item.addedBy, isViewer: false }
+      },
+      false
+    );
+    expect(surprise).toMatch(
+      /class="wish-heading">.*<span class="wish-audience">.*aria-hidden="true".*<span>Hidden from Sam<\/span><\/span><\/div>/
+    );
+    expect(surprise).toContain('<p class="wish-attribution">Added by Alex</p>');
+    expect(surprise).toContain('>Family except Sam</option>');
+    expect(surprise).toContain('>Everyone</option>');
+    expect(surprise).toMatch(/<option value="only-creator" disabled=""[^>]*>Only Alex<\/option>/);
+    expect(surprise).toContain('aria-describedby="edit-wish-1-visibility-guidance"');
+    expect(surprise).toContain(
+      '<p>Only Alex can make this wish private.</p><p class="everyone-guidance"><strong>Everyone</strong> includes Sam and anyone with a shared link.</p>'
+    );
+
+    const recipientView = rowHtml({ ...item, addedBy: { ...item.addedBy, isViewer: false } }, true);
+    expect(recipientView).not.toContain('name="visibility"');
+    expect(recipientView).toContain('<p class="wish-attribution">Added by Alex</p>');
+
+    const wishlistOwnerWish = {
+      ...ownItem,
+      addedBy: { displayName: 'Sam', isViewer: false, isWishlistOwner: true }
+    };
+    const otherList = rowHtml(wishlistOwnerWish, false);
+    expect(otherList).toContain('<p class="wish-attribution">Added by Sam</p>');
+    expect(otherList).not.toContain('name="visibility"');
+    const ownList = rowHtml({
+      ...wishlistOwnerWish,
+      addedBy: { ...wishlistOwnerWish.addedBy, isViewer: true }
+    });
+    expect(ownList).not.toContain('class="wish-attribution"');
+  });
+
+  it('keeps the native visibility picker and confirmations in order before saving', () => {
+    const html = rowHtml(
+      {
+        ...ownItem,
+        visibility: 'except-recipient',
+        visibilityControl: 'creator' as const,
+        addedBy: { displayName: 'Alex', isViewer: true, isWishlistOwner: false }
+      },
+      false
+    );
+
+    expect(html).toContain(
+      '<label for="edit-wish-1-visibility" class="form-label" id="edit-wish-1-visibility-label">Visible to'
+    );
+    expect(html).toContain(
+      '<select id="edit-wish-1-visibility" name="visibility" aria-describedby="edit-wish-1-visibility-guidance" class="form-control">'
+    );
+    expect(html).toContain(
+      '<p class="everyone-guidance"><strong>Everyone</strong> includes Sam and anyone with a shared link.</p>'
+    );
+    expect(html).toContain('value="except-recipient" selected="">Family except Sam</option>');
+    expect(html).toContain('value="only-creator" data-visibility-notice="restrict"');
+    expect(html).not.toContain('can make this wish private.');
+    expect(html).toContain('value="everyone" data-visibility-notice="reveal">Everyone</option>');
+    expect(html.indexOf('name="visibility"')).toBeLessThan(html.indexOf('name="confirmReveal"'));
+    expect(html.indexOf('name="confirmRestriction"')).toBeLessThan(html.indexOf('Save changes'));
+  });
+
+  it.each([undefined, 'everyone', 'except-recipient', 'only-creator'] as const)(
+    'puts Everyone first without a confirmation and preserves a draft choice of %s',
+    (draft) => {
+      const html = renderToStaticMarkup(
+        <VisibilityField
+          id="add-list-visibility"
+          wishlist={{
+            id: 'list-1',
+            owner: { id: 'member-1', displayName: 'Sam' },
+            isOwn: false,
+            items: []
+          }}
+          draft={draft}
+        />
+      );
+
+      expect(html.match(/<option value="[^"]+"/g)).toEqual([
+        '<option value="everyone"',
+        '<option value="except-recipient"',
+        '<option value="only-creator"'
+      ]);
+      expect(html).toContain(`value="${draft ?? 'everyone'}" selected=""`);
+      expect(html).not.toContain('data-visibility-notice');
+      expect(html).not.toContain('name="confirmReveal"');
+      expect(html).not.toContain('name="confirmRestriction"');
+    }
+  );
+
+  it('defaults to Everyone for copies on other lists without requiring a second step', () => {
+    const html = renderToStaticMarkup(<VisibilityField id="bookmarklet-visibility" />);
+    expect(html).toContain('name="visibility"');
+    expect(html).toContain('value="everyone" selected="">Everyone</option>');
+    expect(html).toContain('>Family except the list owner</option>');
+    expect(html).toContain('>Only you</option>');
+    expect(html).not.toContain('name="confirmReveal"');
   });
 
   it('offers assignment only for a visible guest reservation with eligible buyers', () => {
@@ -187,7 +320,9 @@ describe('extracted wishlist components', () => {
       );
       if (state === 'claimed') {
         expect(html).not.toContain('wish-row-bought');
-        expect(html).not.toContain('wish-gift-label');
+        expect(html).toContain('wish-row-reserved');
+        expect(html).toMatch(/class="wish-gift-label">.*?<\/svg> Reserved<\/span>/);
+        expect(html).toContain('You’re getting this');
         expect(html).toContain('Mark as bought');
         expect(html).toContain('Cancel claim');
       } else {
@@ -233,21 +368,22 @@ describe('extracted wishlist components', () => {
     }
   );
 
-  it('omits bought styling and labels when the viewer owns the list or claim visibility is hidden', () => {
-    const purchase: WishlistItem = {
+  it.each(['claimed', 'purchased'] as const)('hides %s highlights from the owner', (state) => {
+    const item: WishlistItem = {
       ...ownItem,
       claimVisibility: 'visible',
       claim: {
-        state: 'purchased',
+        state,
         claimedByMemberId: 'giver',
         claimedByDisplayName: 'Alex',
         isClaimedByViewer: false
       }
     };
-    for (const html of [rowHtml(purchase, true), rowHtml(ownItem, false)]) {
-      expect(html).not.toContain('wish-row-bought');
+    for (const html of [rowHtml(item, true), rowHtml(ownItem, false)]) {
+      expect(html).not.toMatch(/wish-row-(reserved|bought)/);
       expect(html).not.toContain('wish-gift-label');
       expect(html).not.toContain('has bought this');
+      expect(html).not.toContain('is getting this');
       expect(html).not.toContain('Mark as not bought');
     }
   });
@@ -267,6 +403,8 @@ describe('extracted wishlist components', () => {
       false
     );
     expect(html).toContain('Alex is getting this');
+    expect(html).toContain('wish-row-reserved');
+    expect(html).toMatch(/class="wish-gift-label">.*?<\/svg> Reserved<\/span>/);
     expect(html).not.toContain('value="claim-item"');
     expect(html).not.toContain('value="unclaim-item"');
     expect(html).not.toContain('value="mark-purchased"');
@@ -274,12 +412,34 @@ describe('extracted wishlist components', () => {
 
   it('preserves add-field hooks and the ordering of priority choices', () => {
     const html = renderToStaticMarkup(
-      <ItemFields formId="add-list" recipientName="you" urlFirst />
+      <ItemFields currency="GBP" formId="add-list" recipientName="you" urlFirst />
     );
     expect(html).toContain('data-product-url');
     expect(html).toContain('data-product-title');
     expect(html.indexOf('value="high"')).toBeLessThan(html.indexOf('value="normal"'));
     expect(html.indexOf('value="normal"')).toBeLessThan(html.indexOf('value="low"'));
+  });
+
+  it('keeps the draft but never copies a stale price into a different currency', () => {
+    const form = new FormData();
+    form.set('title', 'Studio notebook');
+    form.set('price', '12.45');
+    form.set('priceCurrency', 'EUR');
+    const render = (currency: string) =>
+      renderToStaticMarkup(
+        <ItemFields
+          currency={currency}
+          formId="add-list"
+          recipientName="you"
+          urlFirst
+          draft={submittedWishDraft(form)}
+        />
+      );
+    expect(render('EUR')).toContain('value="12.45"');
+    const updated = render('JPY');
+    expect(updated).toContain('value="Studio notebook"');
+    expect(updated).toContain('Rough price (JPY)');
+    expect(updated).not.toContain('12.45');
   });
 
   it('reopens a rejected native edit with the submitted fields while showing the saved wish', () => {
@@ -307,6 +467,7 @@ describe('extracted wishlist components', () => {
       title: 'My wish',
       notes: 'a'.repeat(2000),
       price: '12.40',
+      priceCurrency: 'GBP',
       imageUrl: 'https://shop.example/photo',
       priority: 'low',
       aiAssisted: false
